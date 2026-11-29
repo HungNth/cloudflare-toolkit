@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { Popover } from "@base-ui/react/popover";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,45 @@ type RecordDialog =
 
 function editable(record: DnsRecord): record is EditableRecord {
   return editableTypes.some((type) => type === record.type);
+}
+
+function RecordCell({ field, text, id }: { field: "name" | "value"; text: string; id: string }) {
+  const cell = useRef<HTMLTableCellElement>(null);
+  const preview = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+
+  useLayoutEffect(() => {
+    function measure() {
+      const node = preview.current;
+      if (node) setClipped(node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth);
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(cell.current!);
+    return () => observer.disconnect();
+  }, [text]);
+
+  const line = <span id={id} ref={preview} className="line-clamp-1 break-all whitespace-pre-wrap">{text}</span>;
+  return (
+    <td ref={cell} className="px-4 py-1 font-mono text-xs">
+      {clipped ? (
+        <Popover.Root>
+          <Popover.Trigger aria-label={`Inspect full ${field}`} aria-describedby={id}
+            className="block min-h-11 w-full cursor-pointer text-left hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            {line}
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner align="start" sideOffset={4}>
+              <Popover.Popup aria-label={`Full record ${field}`}
+                className="max-h-(--available-height) max-w-[min(32rem,var(--available-width))] overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere shadow-md">
+                {text}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      ) : line}
+    </td>
+  );
 }
 
 export function Records({ zone, connection, sessionId, back, refresh, refreshing, refreshError }: {
@@ -177,10 +217,20 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
       {records && (
         <div role="region" aria-label="DNS Records table" tabIndex={0}
           className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          <table aria-label={`DNS records for ${zone.name}`} className="w-full text-left text-sm">
+          <table aria-label={`DNS records for ${zone.name}`} className="w-full min-w-[58rem] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[6%]" />
+              <col className="w-[8%]" />
+              <col className="w-[28%]" />
+              <col className="w-[14%]" />
+              <col className="w-[9%]" />
+              <col className="w-[8%]" />
+              <col className="w-[11%]" />
+              <col className="w-[16%]" />
+            </colgroup>
             <thead className="bg-muted">
               <tr>
-                <th scope="col" className="w-11 px-2 py-1">
+                <th scope="col" className="px-2 py-1">
                   <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
                     <input ref={selectAllRef} type="checkbox" aria-label="Select all DNS records"
                       checked={allSelected} disabled={!records.length || loading}
@@ -196,7 +246,7 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
             <tbody className="divide-y divide-border">
               {records.map((record) => (
                 <tr key={record.id}>
-                  <td className="w-11 px-2 py-1">
+                  <td className="px-2 py-1">
                     <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
                       <input type="checkbox" aria-label={`Select ${record.type} ${record.name}`}
                         aria-describedby={`record-value-${record.id}`}
@@ -205,9 +255,10 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
                         onChange={(event) => toggleRecord(record.id, event.currentTarget.checked)} />
                     </label>
                   </td>
-                  <th scope="row" className="px-4 py-3 font-medium">{record.type}</th>
-                  <td className="px-4 py-3 font-mono text-xs wrap-anywhere">{record.name}</td>
-                  <td id={`record-value-${record.id}`} className="min-w-40 px-4 py-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{record.content ?? (record.data ? JSON.stringify(record.data) : "–")}</td>
+                  <th scope="row" className="px-4 py-1 font-medium wrap-anywhere">{record.type}</th>
+                  <RecordCell field="name" id={`record-name-${record.id}`} text={record.name} />
+                  <RecordCell field="value" id={`record-value-${record.id}`}
+                    text={record.content ?? (record.data ? JSON.stringify(record.data) : "–")} />
                   <td className="px-4 py-3 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
                   <td className="px-4 py-3">{record.priority ?? "–"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
