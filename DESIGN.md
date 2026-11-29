@@ -442,6 +442,12 @@ In **Add Cloudflare connection**, list **Account API Token** first and select it
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
 
+Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
+
+Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. In the expanded card, give each assigned Cloudflare nameserver its own **Copy** button. Copy the hostname exactly and show **Copied** beside the nameserver that was copied.
+
+Give **Name** about two thirds of the width shared by **Name** and **Value**. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT values. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+
 Use a header checkbox to select all records in the open domain and show its indeterminate state when only some records are selected. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
 
 Start the bulk edit dialog with the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and require a choice of **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
