@@ -20,6 +20,18 @@ The workspace in Cloudflare Toolkit where a user sees domains across Cloudflare 
 
 A DNS zone managed in a **Cloudflare account**. For example, `example.com` can be a domain with a DNS record for `www.example.com`.
 
+**DNS record**
+
+An entry in the DNS data of a **Domain**, such as an A, CNAME, or MX record.
+
+**Proxy status**
+
+The Cloudflare proxy setting on an eligible **DNS record**, with two values, **Proxied** and **DNS only**.
+
+**Bulk DNS action**
+
+One action on selected **DNS records** in a **Domain** that sets their **Proxy status** or deletes them.
+
 **Add domain**
 
 Onboarding a domain the user already owns into a selected **Cloudflare account** with Full setup.
