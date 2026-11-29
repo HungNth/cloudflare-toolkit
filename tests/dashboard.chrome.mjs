@@ -129,10 +129,14 @@ const secondEmail = "second@example.test";
 const password = "toolkit test vault password";
 const denied = new Set();
 let delayOverlap = false;
+let batchFailure = null;
 const requests = [];
 const caa = { id: "caa", type: "CAA", name: zoneA.name, data: { tag: "issue", value: "issuer.test" }, ttl: 60 };
 const original = { id: "original", type: "A", name: "www.example.test", content: "192.0.2.1", ttl: 300, proxiable: true, proxied: false, comment: "keep me" };
 const similar = { ...original, id: "similar", content: "192.0.2.2" };
+const proxiedCname = { id: "cname-proxied", type: "CNAME", name: "app.example.test", content: "edge.example.test", ttl: 1, proxiable: true, proxied: true };
+const unproxiableA = { id: "a-unproxiable", type: "A", name: "direct.example.test", content: "192.0.2.3", ttl: 300, proxiable: false, proxied: false };
+const srv = { id: "srv", type: "SRV", name: "_sip._tcp.example.test", data: { priority: 10, weight: 5, port: 5060, target: "sip.example.test" }, ttl: 120 };
 const zoneRecords = new Map([
   [zoneA.id, [original, similar, caa]],
   [zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]],
@@ -168,8 +172,43 @@ function cloudflare(request) {
     const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
       : token === bureauToken ? [[zoneB, ...onboardedZones.filter(({account}) => account.id === zoneB.account.id)]]
       : token === emptyToken ? [onboardedZones.filter(({account}) => account.id === emptyAccount.id)]
-      : token === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]]) : token === replacementToken ? [[zoneA]] : [];
+      : token === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]])
+      : token === replacementToken ? [[zoneA]]
+      : [];
     return { result: pages[page - 1] ?? [], total: pages.length };
+  }
+
+  const batchMatch = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records\/batch$/);
+  if (batchMatch) {
+    assert.equal(method, "POST");
+    const [, zoneId] = batchMatch;
+    assert([firstToken, secondToken, replacementToken, bureauToken, emptyToken].includes(token));
+    if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return { status: 403 };
+    if (token === emptyToken && !onboardedZones.some(({ id, account }) => id === zoneId && account.id === emptyAccount.id)) return { status: 403 };
+    if ([secondToken, replacementToken].includes(token) && zoneId !== zoneA.id) return { status: 403 };
+    if (zoneId === zoneDenied.id || token === firstToken) return { status: 403 };
+    const records = zoneRecords.get(zoneId);
+    assert(records, zoneId);
+    const failure = batchFailure;
+    batchFailure = null;
+    if (failure && !failure.applyBeforeDrop) return failure;
+    const deleted = [];
+    for (const item of body?.deletes ?? []) {
+      const index = records.findIndex(({ id }) => id === item.id);
+      assert(index >= 0, item.id);
+      records.splice(index, 1);
+      deleted.push({ id: item.id });
+    }
+    const patched = [];
+    for (const patch of body?.patches ?? []) {
+      const index = records.findIndex(({ id }) => id === patch.id);
+      assert(index >= 0, patch.id);
+      const { id: _id, ...fields } = patch;
+      records[index] = { ...records[index], ...fields };
+      patched.push(records[index]);
+    }
+    if (failure?.networkError) return { networkError: true };
+    return { result: { deletes: deleted, patches: patched } };
   }
 
   const match = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
@@ -279,11 +318,74 @@ async function connect(tab, email, token, { replace = false, account = false } =
   if (!replace) {
     await click(tab, "Add connection");
     await fill(tab, "email", email);
+    await selectOption(tab, "tokenType", account ? "account" : "user");
+  } else if (account) {
+    await selectOption(tab, "tokenType", "account");
   }
-  if (account) await selectOption(tab, "tokenType", "account");
   await fill(tab, "token", token);
   await click(tab, replace ? "Replace token" : "Save connection", '[role="dialog"]');
   await eventually("connection form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+}
+
+async function removeConnectionRow(tab, email) {
+  const row = await evaluate(tab.id, `[...document.querySelectorAll('li:has(p)')].findIndex(li => li.textContent.includes(${JSON.stringify(email)}))`);
+  assert(row >= 0, `Connection row missing: ${email}`);
+  await click(tab, "Remove", 'li:has(p)', row);
+  await click(tab, "Remove connection", '[role="alertdialog"]');
+  await eventually("connection removed", () => evaluate(tab.id, `!document.body.textContent.includes(${JSON.stringify(email)})`));
+}
+
+async function exerciseTokenDetection(tab) {
+  const dialog = '[role="dialog"]';
+  await click(tab, "Add connection");
+  const initial = await evaluate(tab.id, `(() => {
+    const select = document.querySelector('[role="dialog"] select[name="tokenType"]');
+    return { value: select.value, options: [...select.options].map(option => option.value) };
+  })()`);
+  assert.deepEqual(initial, { value: "account", options: ["account", "user"] });
+
+  const detectedUserEmail = "detected-user@example.test";
+  await fill(tab, "email", detectedUserEmail);
+  await fill(tab, "token", "cfut_test-user-token");
+  await eventually("cfut_ selects User API Token", () => evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="tokenType"]\').value === "user"'));
+  await click(tab, "Save connection", dialog);
+  await eventually("connection form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
+  await click(tab, "Add connection");
+  const detectedAccountEmail = "detected-account@example.test";
+  await fill(tab, "email", detectedAccountEmail);
+  await selectOption(tab, "tokenType", "user");
+  await fill(tab, "token", "cfat_test-account-token");
+  await eventually("cfat_ selects Account API Token", () => evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="tokenType"]\').value === "account"'));
+  await selectOption(tab, "tokenType", "user");
+  await click(tab, "Save connection", dialog);
+  await eventually("connection form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
+  const manualUserEmail = "manual-user@example.test";
+  await connect(tab, manualUserEmail, "unprefixed-user-token", { account: false });
+  const manualAccountEmail = "manual-account@example.test";
+  await click(tab, "Add connection");
+  await fill(tab, "email", manualAccountEmail);
+  await fill(tab, "token", "unprefixed-account-token");
+  await click(tab, "Save connection", dialog);
+  await eventually("connection form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
+  await click(tab, "Connections");
+  const expectedTypes = [
+    [detectedUserEmail, "User API Token"],
+    [detectedAccountEmail, "Account API Token"],
+    [manualUserEmail, "User API Token"],
+    [manualAccountEmail, "Account API Token"],
+  ];
+  for (const [email, label] of expectedTypes) {
+    await eventually(`${email} is ${label}`, () => evaluate(tab.id, `(() => {
+      const row = [...document.querySelectorAll('li:has(p)')].find(li => li.textContent.includes(${JSON.stringify(email)}));
+      return Boolean(row && row.textContent.includes(${JSON.stringify(label)}));
+    })()`));
+  }
+  for (const [email] of expectedTypes) await removeConnectionRow(tab, email);
+  await click(tab, "Domains");
+  console.log("Token type defaults to Account API Token, detects cfat_/cfut_, and preserves manual choice for unprefixed tokens");
 }
 
 function writes() {
@@ -310,7 +412,7 @@ async function exerciseRecords(tab) {
   await click(tab, firstEmail, '[role="dialog"]');
   await see(tab, "CAA", "table");
   assert.deepEqual(requests.filter(({ pathname }) => pathname.endsWith("/zone-a/dns_records")).map(({ token, page }) => [token, page]), [[firstToken, 1], [firstToken, 2]]);
-  assert.equal(await evaluate(tab.id, 'document.querySelector("table").querySelector("[aria-label*=CAA]")'), null);
+  assert.equal(await evaluate(tab.id, 'document.querySelector("table").querySelector("button[aria-label*=CAA]")'), null);
   await click(tab, "Edit A www.example.test");
   await fill(tab, "content", "192.0.2.10");
   await click(tab, "Save record");
@@ -348,7 +450,7 @@ async function exerciseRecords(tab) {
     await fill(tab, "content", initial);
     if (type === "MX") await fill(tab, "priority", 20);
     if (type === "A") {
-      await evaluate(tab.id, 'document.querySelector("input[type=checkbox]").click()');
+      await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] input[type=checkbox]\').click()');
       await see(tab, "TTL is Auto");
     }
     await click(tab, "Save record");
@@ -408,6 +510,228 @@ async function exerciseRecords(tab) {
   assert.deepEqual(zoneRecords.get(zoneA.id), [original, similar, caa]);
   await see(tab, "192.0.2.2", "table");
   console.log("DNS read, pagination, correct account and connection, rejected write and delete, five CRUD types, keyboard cancel and confirm");
+}
+
+async function setRowSelected(tab, ariaLabel, checked, index = 0) {
+  await eventually(ariaLabel, () => evaluate(tab.id, `(() => {
+    const input = document.querySelectorAll(${JSON.stringify(`input[aria-label="${ariaLabel}"]`)})[${index}];
+    if (!input || input.disabled) return false;
+    if (input.checked !== ${checked}) input.click();
+    return true;
+  })()`));
+}
+
+async function headerCheckboxState(tab) {
+  return evaluate(tab.id, `(() => {
+    const input = document.querySelector('input[aria-label="Select all DNS records"]');
+    return input ? { checked: input.checked, indeterminate: input.indeterminate } : null;
+  })()`);
+}
+
+async function exerciseBulkProxy(tab) {
+  zoneRecords.set(zoneA.id, [
+    { ...original },
+    { ...similar },
+    { ...proxiedCname },
+    { ...unproxiableA },
+    { ...caa },
+    { ...srv },
+  ]);
+  await click(tab, "Back to domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, "SRV", "table");
+
+  await setRowSelected(tab, `Select CAA ${zoneA.name}`, true);
+  await see(tab, "Edit 0 records");
+  await see(tab, "Delete 1 record");
+  assert.equal(await evaluate(tab.id, `${buttons("Edit 0 records")}.length`), 0);
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: true });
+
+  await setRowSelected(tab, `Select A ${unproxiableA.name}`, true);
+  await see(tab, "Edit 0 records");
+  await see(tab, "Delete 2 records");
+  assert.equal(await evaluate(tab.id, `${buttons("Edit 0 records")}.length`), 0);
+
+  await click(tab, "Back to domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, "SRV", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: false });
+
+  await evaluate(tab.id, 'document.querySelector(\'input[aria-label="Select all DNS records"]\').click()');
+  await see(tab, "Edit 3 records");
+  await see(tab, "Delete 6 records");
+  assert.deepEqual(await headerCheckboxState(tab), { checked: true, indeterminate: false });
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 6);
+
+  await evaluate(tab.id, 'document.querySelector(\'input[aria-label="Select all DNS records"]\').click()');
+  await eventually("selection cleared by header checkbox", () => evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length === 0'));
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: false });
+
+  await evaluate(tab.id, 'document.querySelector(\'input[aria-label="Select all DNS records"]\').click()');
+  await click(tab, "Edit 3 records");
+  const dialog = '[role="dialog"]';
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="proxyStatus"]\').value'), "mixed");
+  assert.equal(await evaluate(tab.id, `${buttons("Save changes", dialog)}.length`), 0);
+  const writesBeforeCancel = writes().length;
+  await click(tab, "Cancel", dialog);
+  assert.equal(writes().length, writesBeforeCancel);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 6);
+
+  await click(tab, "Edit 3 records");
+  await selectOption(tab, "proxyStatus", "proxied");
+  await see(tab, "Auto TTL", dialog);
+  const writesBeforeProxy = writes().length;
+  await click(tab, "Save changes", dialog);
+  await eventually("bulk edit dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  assert.equal(writes().length, writesBeforeProxy + 1);
+  assert.deepEqual(writes().at(-1), {
+    method: "POST",
+    pathname: "/client/v4/zones/zone-a/dns_records/batch",
+    token: secondToken,
+    page: 1,
+    body: {
+      patches: [
+        { id: "original", proxied: true, ttl: 1 },
+        { id: "similar", proxied: true, ttl: 1 },
+      ],
+    },
+  });
+  await see(tab, "Updated 2 DNS records.");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
+  assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === "original").comment, "keep me");
+  assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === "original").ttl, 1);
+  assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === "original").proxied, true);
+
+  await setRowSelected(tab, `Select A ${original.name}`, true, 0);
+  await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
+  await click(tab, "Edit 2 records");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="proxyStatus"]\').value'), "proxied");
+  const writesBeforeNoop = writes().length;
+  await click(tab, "Save changes", dialog);
+  await eventually("unchanged bulk edit closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  assert.equal(writes().length, writesBeforeNoop);
+
+  await setRowSelected(tab, `Select A ${original.name}`, true, 0);
+  await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
+  await click(tab, "Edit 2 records");
+  await selectOption(tab, "proxyStatus", "dns_only");
+
+  batchFailure = { status: 400, code: 9005 };
+  await click(tab, "Save changes", dialog);
+  await see(tab, "rejected", `${dialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, 'document.querySelector("[role=dialog] [role=alert]").textContent.includes("vendor message")'), false);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 2);
+
+  batchFailure = { status: 400, code: 81045 };
+  await click(tab, "Save changes", dialog);
+  await see(tab, "fewer records", `${dialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, 'document.querySelector("[role=dialog] [role=alert]").textContent.includes("vendor message")'), false);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 2);
+
+  batchFailure = { networkError: true, applyBeforeDrop: true };
+  await click(tab, "Save changes", dialog);
+  await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, `${buttons("Save changes", dialog)}.length`), 0);
+  await click(tab, "Cancel", dialog);
+  await see(tab, "Reload DNS records before retrying", '[role="alert"]');
+  assert.equal(await evaluate(tab.id, `${buttons("Edit 2 records")}.length`), 0);
+
+  const readsBeforeReload = requests.filter(({ method, pathname }) => method === "GET" && pathname.endsWith("/zone-a/dns_records")).length;
+  await click(tab, "Reload DNS records");
+  await eventually("reloaded DNS records after unconfirmed proxy batch", () =>
+    requests.filter(({ method, pathname }) => method === "GET" && pathname.endsWith("/zone-a/dns_records")).length >= readsBeforeReload + 3,
+  );
+  await eventually("reload alert cleared", () => evaluate(tab.id, '!document.querySelector("[role=alert]")'));
+  assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === "original").proxied, false);
+  assert.equal(await evaluate(tab.id, `${buttons("Edit 2 records")}.length`), 1);
+
+  await setRowSelected(tab, `Select A ${similar.name}`, false, 1);
+  await click(tab, "Edit 1 record");
+  await selectOption(tab, "proxyStatus", "proxied");
+  await click(tab, "Save changes", dialog);
+  await see(tab, "Updated 1 DNS record.");
+  console.log("Bulk selection across pages, Mixed/uniform Proxy edit, Auto TTL, no-op skip, rejections, and reload recovery");
+}
+
+async function exerciseBulkDelete(tab) {
+  const alertdialog = '[role="alertdialog"]';
+  await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
+  await setRowSelected(tab, `Select CAA ${zoneA.name}`, true);
+  await setRowSelected(tab, `Select SRV ${srv.name}`, true);
+  await see(tab, "Delete 3 records");
+
+  await click(tab, "Delete 3 records");
+  await see(tab, zoneA.name, alertdialog);
+  await see(tab, zoneA.account.name, alertdialog);
+  await see(tab, "3 DNS records", alertdialog);
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
+
+  await fill(tab, "confirmation", "delete");
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
+  const writesBeforeCancel = writes().length;
+  await click(tab, "Cancel", alertdialog);
+  assert.equal(writes().length, writesBeforeCancel);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 3);
+
+  await click(tab, "Delete 3 records");
+  await fill(tab, "confirmation", "DELETE");
+
+  batchFailure = { status: 403 };
+  await click(tab, "Delete 3 records", alertdialog);
+  await see(tab, "denied access", `${alertdialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 3);
+
+  batchFailure = { status: 400, code: 81045 };
+  await click(tab, "Delete 3 records", alertdialog);
+  await see(tab, "fewer records", `${alertdialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, 'document.querySelector("[role=alertdialog] [role=alert]").textContent.includes("vendor message")'), false);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 3);
+
+  batchFailure = { networkError: true, applyBeforeDrop: false };
+  await click(tab, "Delete 3 records", alertdialog);
+  await see(tab, "Reload DNS records before retrying", `${alertdialog} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
+  await click(tab, "Cancel", alertdialog);
+  await see(tab, "Reload DNS records before retrying", '[role="alert"]');
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records")}.length`), 0);
+
+  const readsBeforeReload = requests.filter(({ method, pathname }) => method === "GET" && pathname.endsWith("/zone-a/dns_records")).length;
+  await click(tab, "Reload DNS records");
+  await eventually("reloaded DNS records after unconfirmed delete batch", () =>
+    requests.filter(({ method, pathname }) => method === "GET" && pathname.endsWith("/zone-a/dns_records")).length >= readsBeforeReload + 3,
+  );
+  await eventually("reload alert cleared after delete", () => evaluate(tab.id, '!document.querySelector("[role=alert]")'));
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records")}.length`), 1);
+
+  await click(tab, "Delete 3 records");
+  await fill(tab, "confirmation", "DELETE");
+  const writesBeforeDelete = writes().length;
+  await click(tab, "Delete 3 records", alertdialog);
+  await eventually("bulk delete dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=alertdialog]")'));
+  assert.equal(writes().length, writesBeforeDelete + 1);
+  assert.deepEqual(writes().at(-1), {
+    method: "POST",
+    pathname: "/client/v4/zones/zone-a/dns_records/batch",
+    token: secondToken,
+    page: 1,
+    body: {
+      deletes: [{ id: "similar" }, { id: "caa" }, { id: "srv" }],
+    },
+  });
+  await see(tab, "Deleted 3 DNS records.");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
+  assert.equal(await evaluate(tab.id, 'Boolean(document.querySelector("[aria-label=\\"Bulk DNS actions\\"]"))'), false);
+  for (const removedText of ["192.0.2.2", "CAA", "SRV"]) {
+    assert.equal(await evaluate(tab.id, `document.querySelector("table").textContent.includes(${JSON.stringify(removedText)})`), false);
+  }
+  await see(tab, "192.0.2.1", "table");
+  await see(tab, proxiedCname.name, "table");
+  await see(tab, unproxiableA.name, "table");
+  assert.deepEqual(zoneRecords.get(zoneA.id).map(({ id }) => id), ["original", "cname-proxied", "a-unproxiable"]);
+  console.log("Bulk delete covers mixed types, typed DELETE confirmation, cancel, rejections, reload recovery, and exact batch deletes");
 }
 
 async function exerciseDomainCreation(tab, url) {
@@ -530,6 +854,7 @@ async function exerciseDashboard(output, url) {
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
+  await exerciseTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
   delayOverlap = true;
@@ -540,6 +865,9 @@ async function exerciseDashboard(output, url) {
   delayOverlap = false;
   assert.equal(await evaluate(first.id, 'document.querySelectorAll("tbody tr").length'), 4);
   await exerciseRecords(first);
+  await exerciseBulkProxy(first);
+  await exerciseBulkDelete(first);
+  zoneRecords.set(zoneA.id, [original, similar, caa]);
   await click(first, "Connections");
   await see(first, "User API Token");
   await see(first, "Account API Token");

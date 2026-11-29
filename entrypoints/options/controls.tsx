@@ -1,7 +1,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog } from "@base-ui/react/dialog";
 import { Input } from "@base-ui/react/input";
-import { type ComponentProps, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -75,6 +75,28 @@ export function Modal({ title, description, dismiss, children, busy }: {
   );
 }
 
+export function AlertModal({ title, description, dismiss, children, busy, initialFocus }: {
+  title: string;
+  description: string;
+  dismiss: () => void;
+  children: ReactNode;
+  busy?: boolean;
+  initialFocus?: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <AlertDialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className={backdrop} />
+        <AlertDialog.Popup className={panel} initialFocus={initialFocus}>
+          <AlertDialog.Title className="text-xl font-semibold">{title}</AlertDialog.Title>
+          <AlertDialog.Description className="wrap-anywhere text-sm text-muted-foreground">{description}</AlertDialog.Description>
+          {children}
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
 export function Confirm({ title, description, actionLabel, dismiss, confirm }: {
   title: string;
   description: string;
@@ -85,24 +107,17 @@ export function Confirm({ title, description, actionLabel, dismiss, confirm }: {
   const { busy, error, run } = useAction();
   const cancel = useRef<HTMLButtonElement>(null);
   return (
-    <AlertDialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
-      <AlertDialog.Portal>
-        <AlertDialog.Backdrop className={backdrop} />
-        <AlertDialog.Popup className={panel} initialFocus={cancel}>
-          <AlertDialog.Title className="text-xl font-semibold">{title}</AlertDialog.Title>
-          <AlertDialog.Description className="wrap-anywhere text-sm text-muted-foreground">{description}</AlertDialog.Description>
-          {error && <ErrorMessage message={error} />}
-          <div className="flex flex-wrap justify-end gap-2">
-            <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>
-              Cancel
-            </AlertDialog.Close>
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => void run(confirm)}>
-              {busy ? "Working…" : actionLabel}
-            </Button>
-          </div>
-        </AlertDialog.Popup>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    <AlertModal title={title} description={description} dismiss={dismiss} busy={busy} initialFocus={cancel}>
+      {error && <ErrorMessage message={error} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>
+          Cancel
+        </AlertDialog.Close>
+        <Button type="button" variant="destructive" disabled={busy} onClick={() => void run(confirm)}>
+          {busy ? "Working…" : actionLabel}
+        </Button>
+      </div>
+    </AlertModal>
   );
 }
 

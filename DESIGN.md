@@ -438,7 +438,15 @@ The popup action **Open Cloudflare Toolkit** opens the options page. Use the lig
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
 
-Selecting a domain opens its **DNS Records** table. Show every record type. Offer create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
+In **Add Cloudflare connection**, list **Account API Token** first and select it by default. Update **Token type** when the entry starts with a recognized token prefix. Allow manual selection for tokens without a recognized prefix.
+
+Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
+
+Use a header checkbox to select all records in the open domain and show its indeterminate state when only some records are selected. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
+
+Start the bulk edit dialog with the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and require a choice of **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
+
+After a confirmed bulk change, update the table, clear the selection, and show how many records changed. Keep the selection when Cloudflare rejects a batch. If Cloudflare reports a plan limit, ask the user to select fewer records. If the outcome is unknown, ask the user to reload the records before retrying.
 
 **Known Gaps**
 

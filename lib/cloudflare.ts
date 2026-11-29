@@ -24,6 +24,10 @@ export interface DnsRecord {
 export const editableTypes = ["A", "AAAA", "CNAME", "MX", "TXT"] as const;
 export type EditableType = (typeof editableTypes)[number];
 
+export function supportsProxy(type: string) {
+  return type === "A" || type === "AAAA" || type === "CNAME";
+}
+
 export interface RecordFields {
   type: EditableType;
   name: string;
@@ -33,17 +37,28 @@ export interface RecordFields {
   priority?: number;
 }
 
+export interface DnsBatchPatch {
+  id: string;
+  proxied: boolean;
+  ttl?: number;
+}
+
 export type CloudflareAccess = <T>(operation: (token: string, signal: AbortSignal) => Promise<T>) => Promise<T>;
 
 interface CloudflareResponse<T> {
   success: boolean;
   result: T;
-  errors?: { code: number }[];
+  errors?: { code: number; message?: string }[];
   result_info?: { total_pages?: number; total_count?: number; per_page?: number };
 }
 
 class CloudflareError extends Error {
-  constructor(message: string, readonly status?: number, readonly codes: number[] = []) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly codes: number[] = [],
+    readonly messages: string[] = [],
+  ) {
     super(message);
   }
 }
@@ -51,6 +66,12 @@ class CloudflareError extends Error {
 export class ZoneCreationUnconfirmed extends Error {
   constructor() {
     super("Cloudflare did not confirm creation. Refresh domains before retrying.");
+  }
+}
+
+export class DnsBatchUnconfirmed extends Error {
+  constructor() {
+    super("Cloudflare did not confirm the bulk DNS change. Reload DNS records before retrying.");
   }
 }
 
@@ -89,13 +110,20 @@ function deniedAccess(status: number | undefined, codes: number[]) {
 }
 
 function rejected(status: number, envelope: CloudflareResponse<unknown> | null) {
-  const codes = Array.isArray(envelope?.errors) ? envelope.errors.map((error) => error?.code).filter(Number.isInteger) : [];
+  const errors = Array.isArray(envelope?.errors) ? envelope.errors : [];
+  const codes = errors.map((error) => error?.code).filter(Number.isInteger);
+  const messages = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter(Boolean);
   if (deniedAccess(status, codes)) {
-    return new CloudflareError("Cloudflare denied access. Check the token and its permissions.", status, codes);
+    return new CloudflareError("Cloudflare denied access. Check the token and its permissions.", status, codes, messages);
   }
-  if (status === 429) return new CloudflareError("Cloudflare rate limit reached. Try again shortly.", status, codes);
+  if (status === 429) return new CloudflareError("Cloudflare rate limit reached. Try again shortly.", status, codes, messages);
   const code = codes[0];
-  return new CloudflareError(`Cloudflare rejected the request (${status}${Number.isInteger(code) ? `, code ${code}` : ""}).`, status, codes);
+  return new CloudflareError(
+    `Cloudflare rejected the request (${status}${Number.isInteger(code) ? `, code ${code}` : ""}).`,
+    status,
+    codes,
+    messages,
+  );
 }
 
 async function list<T extends { id: string }>(path: string, access: CloudflareAccess): Promise<T[]> {
@@ -150,6 +178,10 @@ async function zoneName(domain: string) {
   return name;
 }
 
+function isUnconfirmed(status: number | undefined, codes: number[]) {
+  return status === undefined || status === 408 || status >= 500 || (status >= 200 && status < 300 && !codes.length);
+}
+
 export async function createZone(domain: string, accountId: string, access: CloudflareAccess) {
   const name = await zoneName(domain);
   await verifyAccountToken(accountId, access);
@@ -170,8 +202,7 @@ export async function createZone(domain: string, accountId: string, access: Clou
       if (status === 409 || codes.includes(1061)) {
         throw new Error("This domain already exists in Cloudflare. Refresh domains to find it.");
       }
-      if (status === undefined || status === 408 || status >= 500 ||
-          (status >= 200 && status < 300 && !codes.length)) {
+      if (isUnconfirmed(status, codes)) {
         throw new ZoneCreationUnconfirmed();
       }
     }
@@ -206,4 +237,68 @@ export async function deleteRecord(zoneId: string, access: CloudflareAccess, rec
   await access((token, signal) =>
     request(`${recordsPath(zoneId)}/${encodeURIComponent(recordId)}`, token, signal, "DELETE"),
   );
+}
+
+function isPlanLimit(status: number | undefined, codes: number[], messages: string[]) {
+  if (status === 413 || codes.includes(81045)) return true;
+  if (status == null || status < 400 || status >= 500 || status === 401 || status === 403 || status === 429) {
+    return false;
+  }
+  return messages.some((message) =>
+    /\b(plan|batch|quota)\b.*\b(limit|exceed\w*|max\w*|too many)\b|\b(limit|exceed\w*|max\w*|too many)\b.*\b(plan|batch|quota|records?)\b/i.test(message),
+  );
+}
+
+function sameRecordIds(expectedIds: string[], actualIds: unknown[]) {
+  if (actualIds.length !== expectedIds.length) return false;
+  const expected = new Set(expectedIds);
+  return actualIds.every((id) => typeof id === "string" && expected.has(id)) && new Set(actualIds).size === expected.size;
+}
+
+async function batchRecords<T>(
+  zoneId: string,
+  access: CloudflareAccess,
+  body: { patches: DnsBatchPatch[] } | { deletes: { id: string }[] },
+) {
+  try {
+    const { result } = await access((token, signal) =>
+      request<T>(`${recordsPath(zoneId)}/batch`, token, signal, "POST", body),
+    );
+    return result;
+  } catch (error) {
+    if (error instanceof CloudflareError) {
+      const { status, codes, messages } = error;
+      if (isPlanLimit(status, codes, messages)) {
+        throw new Error("This selection exceeds your Cloudflare plan's batch limit. Select fewer records and try again.");
+      }
+      if (isUnconfirmed(status, codes)) {
+        throw new DnsBatchUnconfirmed();
+      }
+    }
+    throw error;
+  }
+}
+
+export async function patchRecordsBatch(zoneId: string, access: CloudflareAccess, patches: DnsBatchPatch[]) {
+  const result = await batchRecords<{ patches?: DnsRecord[] }>(zoneId, access, { patches });
+  const updated = result?.patches;
+  if (!Array.isArray(updated) ||
+      updated.some((record) =>
+        !record || typeof record.id !== "string" || typeof record.type !== "string" ||
+        typeof record.name !== "string" || typeof record.ttl !== "number") ||
+      !sameRecordIds(patches.map(({ id }) => id), updated.map(({ id }) => id))) {
+    throw new DnsBatchUnconfirmed();
+  }
+  return updated;
+}
+
+export async function deleteRecordsBatch(zoneId: string, access: CloudflareAccess, recordIds: string[]) {
+  const result = await batchRecords<{ deletes?: { id?: string }[] }>(zoneId, access, {
+    deletes: recordIds.map((id) => ({ id })),
+  });
+  const deleted = result?.deletes;
+  if (!Array.isArray(deleted) || !sameRecordIds(recordIds, deleted.map((item) => item?.id))) {
+    throw new DnsBatchUnconfirmed();
+  }
+  return deleted.map((item) => item.id as string);
 }

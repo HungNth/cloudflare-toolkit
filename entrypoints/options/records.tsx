@@ -2,23 +2,33 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
-import { deleteRecord, editableTypes, listRecords, saveRecord, type DnsRecord, type EditableType, type RecordFields, type Zone } from "@/lib/cloudflare";
+import {
+  deleteRecord,
+  deleteRecordsBatch,
+  editableTypes,
+  listRecords,
+  patchRecordsBatch,
+  saveRecord,
+  supportsProxy,
+  type DnsRecord,
+  type EditableType,
+  type RecordFields,
+  type Zone,
+} from "@/lib/cloudflare";
 import { accessConnection, type Connection } from "@/lib/vault";
 
+import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { DomainSetup } from "./domain-onboarding";
 
 type EditableRecord = DnsRecord & { type: EditableType };
 type RecordDialog =
   | { action: "add" }
-  | { action: "edit" | "delete"; record: EditableRecord };
+  | { action: "edit" | "delete"; record: EditableRecord }
+  | { action: "bulk-edit" | "bulk-delete" };
 
 function editable(record: DnsRecord): record is EditableRecord {
   return editableTypes.some((type) => type === record.type);
-}
-
-function supportsProxy(type: string) {
-  return type === "A" || type === "AAAA" || type === "CNAME";
 }
 
 export function Records({ zone, connection, sessionId, back, refresh, refreshing, refreshError }: {
@@ -32,20 +42,73 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
 }) {
   const [records, setRecords] = useState<DnsRecord[]>();
   const [readError, setReadError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [reloadRequired, setReloadRequired] = useState(false);
+  const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dialog, setDialog] = useState<RecordDialog>();
   const title = useRef<HTMLHeadingElement>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { title.current?.focus(); }, []);
 
   useEffect(() => {
     let current = true;
+    setLoading(true);
     void listRecords(zone.id, accessConnection(sessionId, connection.id)).then(
-      (result) => { if (current) setRecords(result); },
-      (error) => { if (current) setReadError(errorMessage(error)); },
+      (result) => {
+        if (!current) return;
+        setRecords(result);
+        setSelectedIds((prior) => {
+          if (!prior.size) return prior;
+          const present = new Set(result.map(({ id }) => id));
+          const next = new Set([...prior].filter((id) => present.has(id)));
+          return next.size === prior.size ? prior : next;
+        });
+        setReloadRequired(false);
+        setReadError("");
+        setLoading(false);
+      },
+      (error) => {
+        if (!current) return;
+        setReadError(errorMessage(error));
+        setLoading(false);
+      },
     );
     return () => { current = false; };
   }, [sessionId, connection.id, zone.id, attempt]);
+
+  const selectedRecords = records?.filter(({ id }) => selectedIds.has(id)) ?? [];
+  const eligibleRecords = selectedRecords.filter(proxyEligible);
+  const allSelected = Boolean(records?.length) && selectedRecords.length === records?.length;
+  const partiallySelected = selectedRecords.length > 0 && !allSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = partiallySelected;
+  }, [partiallySelected]);
+
+  function reloadRecords() {
+    setDialog(undefined);
+    setNotice("");
+    setReadError("");
+    setAttempt((value) => value + 1);
+  }
+
+  function toggleAll(checked: boolean) {
+    setNotice("");
+    setSelectedIds(checked && records ? new Set(records.map(({ id }) => id)) : new Set());
+  }
+
+  function toggleRecord(recordId: string, checked: boolean) {
+    setNotice("");
+    setSelectedIds((prior) => {
+      const next = new Set(prior);
+      if (checked) next.add(recordId);
+      else next.delete(recordId);
+      return next;
+    });
+  }
 
   async function save(fields: RecordFields, existing?: EditableRecord) {
     const changes = existing
@@ -70,6 +133,12 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
       throw new Error(`${connection.email} · ${errorMessage(error)}`);
     }
     setRecords((prior) => prior?.filter(({ id }) => id !== recordId));
+    setSelectedIds((prior) => {
+      if (!prior.has(recordId)) return prior;
+      const next = new Set(prior);
+      next.delete(recordId);
+      return next;
+    });
     setDialog(undefined);
   }
 
@@ -88,22 +157,37 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
         <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
       </div>
       <DomainSetup zone={zone} refresh={refresh} refreshing={refreshing} refreshError={refreshError} />
-      {readError && (
+      {(readError || reloadRequired) && (
         <div className="grid gap-2">
-          <ErrorMessage message={`${connection.email} · ${readError}`} />
-          <Button type="button" variant="outline" className="justify-self-start" onClick={() => {
-            setReadError("");
-            setAttempt((value) => value + 1);
-          }}>Retry</Button>
+          <ErrorMessage message={readError
+            ? `${connection.email} · ${readError}`
+            : "Cloudflare did not confirm the bulk DNS change. Reload DNS records before retrying."} />
+          <Button type="button" variant="outline" className="justify-self-start" disabled={loading}
+            onClick={reloadRecords}>{reloadRequired || !readError ? "Reload DNS records" : "Retry"}</Button>
         </div>
       )}
+      {notice && <p role="status" className="rounded-lg border border-border bg-muted px-4 py-3 text-sm">{notice}</p>}
       {!readError && !records && <p role="status" className="text-sm text-muted-foreground">Loading DNS records…</p>}
+      {records && selectedRecords.length > 0 && (
+        <BulkActionBar selectedCount={selectedRecords.length} eligibleCount={eligibleRecords.length}
+          disabled={reloadRequired || loading}
+          onEdit={() => { setNotice(""); setDialog({ action: "bulk-edit" }); }}
+          onDelete={() => { setNotice(""); setDialog({ action: "bulk-delete" }); }} />
+      )}
       {records && (
         <div role="region" aria-label="DNS Records table" tabIndex={0}
           className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <table aria-label={`DNS records for ${zone.name}`} className="w-full text-left text-sm">
             <thead className="bg-muted">
               <tr>
+                <th scope="col" className="w-11 px-2 py-1">
+                  <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                    <input ref={selectAllRef} type="checkbox" aria-label="Select all DNS records"
+                      checked={allSelected} disabled={!records.length || loading}
+                      className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      onChange={(event) => toggleAll(event.currentTarget.checked)} />
+                  </label>
+                </th>
                 {["Type", "Name", "Value", "TTL", "Priority", "Proxy status", "Actions"].map((heading) => (
                   <th key={heading} scope="col" className="px-4 py-3 whitespace-nowrap">{heading}</th>
                 ))}
@@ -112,6 +196,15 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
             <tbody className="divide-y divide-border">
               {records.map((record) => (
                 <tr key={record.id}>
+                  <td className="w-11 px-2 py-1">
+                    <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                      <input type="checkbox" aria-label={`Select ${record.type} ${record.name}`}
+                        aria-describedby={`record-value-${record.id}`}
+                        checked={selectedIds.has(record.id)} disabled={loading}
+                        className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        onChange={(event) => toggleRecord(record.id, event.currentTarget.checked)} />
+                    </label>
+                  </td>
                   <th scope="row" className="px-4 py-3 font-medium">{record.type}</th>
                   <td className="px-4 py-3 font-mono text-xs wrap-anywhere">{record.name}</td>
                   <td id={`record-value-${record.id}`} className="min-w-40 px-4 py-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{record.content ?? (record.data ? JSON.stringify(record.data) : "–")}</td>
@@ -142,11 +235,45 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
           {!records.length && <p className="p-4 text-sm text-muted-foreground">No DNS records in this domain.</p>}
         </div>
       )}
+      {dialog?.action === "bulk-edit" && (
+        <BulkProxyDialog zone={zone} email={connection.email} selectedCount={selectedRecords.length}
+          eligible={eligibleRecords} dismiss={() => setDialog(undefined)}
+          onApply={(patches) => patchRecordsBatch(zone.id, accessConnection(sessionId, connection.id), patches)}
+          onComplete={(updated) => {
+            if (updated.length > 0) {
+              const byId = new Map(updated.map((record) => [record.id, record]));
+              setRecords((prior) => prior?.map((record) => byId.get(record.id) ?? record));
+            }
+            setSelectedIds(new Set());
+            setNotice(`Updated ${recordCountLabel(updated.length, "DNS record")}.`);
+            setDialog(undefined);
+          }}
+          onUnconfirmed={() => setReloadRequired(true)}
+          onReload={reloadRecords} />
+      )}
+      {dialog?.action === "bulk-delete" && (
+        <BulkDeleteDialog zone={zone} email={connection.email} selectedCount={selectedRecords.length}
+          dismiss={() => setDialog(undefined)}
+          onConfirm={() => deleteRecordsBatch(
+            zone.id,
+            accessConnection(sessionId, connection.id),
+            selectedRecords.map(({ id }) => id),
+          )}
+          onComplete={(deletedIds) => {
+            const deleted = new Set(deletedIds);
+            setRecords((prior) => prior?.filter(({ id }) => !deleted.has(id)));
+            setSelectedIds(new Set());
+            setNotice(`Deleted ${recordCountLabel(deletedIds.length, "DNS record")}.`);
+            setDialog(undefined);
+          }}
+          onUnconfirmed={() => setReloadRequired(true)}
+          onReload={reloadRecords} />
+      )}
       {dialog?.action === "delete" && (
         <Confirm title="Delete DNS record?" description={`Delete ${dialog.record.type} ${dialog.record.name} in ${zone.name} (${zone.account.name}) using ${connection.email}? Current value is ${dialog.record.content ?? "–"}.`}
           actionLabel="Delete record" dismiss={() => setDialog(undefined)} confirm={() => remove(dialog.record.id)} />
       )}
-      {dialog && dialog.action !== "delete" && (
+      {dialog && (dialog.action === "add" || dialog.action === "edit") && (
         <RecordForm zone={zone} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
           dismiss={() => setDialog(undefined)} save={save} />
       )}

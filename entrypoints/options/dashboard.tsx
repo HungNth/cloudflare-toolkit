@@ -337,11 +337,23 @@ function ConnectionList({ connections, results, replace, remove }: {
   );
 }
 
+type TokenType = "account" | "user";
+
+function detectTokenType(token: string): TokenType | undefined {
+  const trimmed = token.trim();
+  if (trimmed.startsWith("cfat_")) return "account";
+  if (trimmed.startsWith("cfut_")) return "user";
+  return undefined;
+}
+
 function ConnectionForm({ sessionId, connection, dismiss }: {
   sessionId: string;
   connection?: Connection;
   dismiss: () => void;
 }) {
+  const [tokenType, setTokenType] = useState<TokenType>(
+    connection ? (connection.accountToken ? "account" : "user") : "account",
+  );
   const { busy, error, run } = useAction();
   return (
     <Modal title={connection ? "Replace API token" : "Add Cloudflare connection"}
@@ -353,8 +365,9 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
           const token = String(data.get("token")).trim();
           if (!token) throw new Error("Enter an API token.");
           const email = connection?.email ?? String(data.get("email")).trim();
+          const resolvedType = connection ? tokenType : (detectTokenType(token) ?? tokenType);
           await storeConnection(sessionId, {
-            email, token, accountToken: data.get("tokenType") === "account",
+            email, token, accountToken: resolvedType === "account",
           }, connection?.id);
           dismiss();
         });
@@ -362,11 +375,16 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
         {connection
           ? <p className="wrap-anywhere text-sm font-medium">{connection.email}</p>
           : <Field label="Management email" name="email" type="email" autoComplete="off" required />}
-        <SelectField label="Token type" name="tokenType" defaultValue={connection?.accountToken ? "account" : "user"}>
-          <option value="user">User API Token</option>
+        <SelectField label="Token type" name="tokenType" value={tokenType}
+          onChange={(event) => setTokenType(event.target.value === "account" ? "account" : "user")}>
           <option value="account">Account API Token</option>
+          <option value="user">User API Token</option>
         </SelectField>
-        <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required />
+        <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required
+          onChange={connection ? undefined : (event) => {
+            const detected = detectTokenType(event.currentTarget.value);
+            if (detected) setTokenType(detected);
+          }} />
         {error && <ErrorMessage message={error} />}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
