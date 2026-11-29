@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { createZone, ZoneCreationUnconfirmed, type Zone } from "@/lib/cloudflare";
@@ -92,39 +93,45 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
     : [];
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;
   return (
-    <section aria-label="Domain setup" className="grid gap-3 rounded-lg border border-border bg-background p-4">
+    <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} render={<section />} aria-label="Domain setup"
+      className="grid gap-3 rounded-lg border border-border bg-background p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status" className="text-sm">Domain status <strong>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong></p>
+        <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
+          <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
+          <span role="status">Domain status <strong>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong></span>
+        </Collapsible.Trigger>
         <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh domains"}</Button>
       </div>
       {refreshError && <ErrorMessage message={refreshError} />}
-      {nameservers.length > 0 && (
-        <>
-          <div className="grid gap-2 text-sm">
-            <h2 className="font-semibold">Cloudflare nameservers</h2>
-            <ul className="grid gap-1 font-mono text-xs">
-              {nameservers.map((nameserver) => <li key={nameserver} className="wrap-anywhere">{nameserver}</li>)}
-            </ul>
-          </div>
-          {zone.status === "pending" && (
-            <p className="text-sm text-muted-foreground">Review or import existing DNS records in Cloudflare before changing nameservers at your registrar.</p>
-          )}
-        </>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
+      <Collapsible.Panel className="grid gap-3">
         {nameservers.length > 0 && (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => {
-            setCopied(false);
-            void run(async () => {
-              await navigator.clipboard.writeText(nameservers.join("\n"));
-              setCopied(true);
-            });
-          }}>Copy nameservers</Button>
+          <>
+            <div className="grid gap-2 text-sm">
+              <h2 className="font-semibold">Cloudflare nameservers</h2>
+              <ul className="grid gap-1 font-mono text-xs">
+                {nameservers.map((nameserver) => <li key={nameserver} className="wrap-anywhere">{nameserver}</li>)}
+              </ul>
+            </div>
+            {zone.status === "pending" && (
+              <p className="text-sm text-muted-foreground">Review or import existing DNS records in Cloudflare before changing nameservers at your registrar.</p>
+            )}
+          </>
         )}
-        <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
-        {copied && <p role="status" className="text-sm">Nameservers copied.</p>}
-      </div>
-      {error && <ErrorMessage message={error} />}
-    </section>
+        <div className="flex flex-wrap items-center gap-2">
+          {nameservers.length > 0 && (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => {
+              setCopied(false);
+              void run(async () => {
+                await navigator.clipboard.writeText(nameservers.join("\n"));
+                setCopied(true);
+              });
+            }}>Copy nameservers</Button>
+          )}
+          <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
+          {copied && <p role="status" className="text-sm">Nameservers copied.</p>}
+        </div>
+        {error && <ErrorMessage message={error} />}
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
