@@ -1,0 +1,10 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    // shadcn resolves component paths relative to this config.
+    "paths": {
+      "@/*": ["./*"]
+    }
+  }
+}

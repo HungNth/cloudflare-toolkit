@@ -428,6 +428,12 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 6. Verify that dense product areas use `{components.product-pill}`, `{components.pricing-chip}`, or `{components.network-diagram-module}` patterns instead of generic icon cards.
 7. Compare spacing rhythm against `{spacing.md}`, `{spacing.lg}`, and `{spacing.section}`. Cloudflare feels structured when modules repeat disciplined padding values.
 
+**Chrome Extension**
+
+- Use the light Cloudflare Docs treatment for the popup. Set the heading on a white canvas with system UI typography and separate it from the warm utility surface with a thin warm border.
+- Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
+- Use a 1px dark border to define the primary action on the warm surface. Give it a dark keyboard focus outline with a visible gap from the control.
+
 **Known Gaps**
 
 This extraction is strong on directly observed brand patterns from the live homepage, a live product page, the live pricing page, and a live Cloudflare docs page fetched on 2026-05-19. The orange family, dark footer palette, main font stack, alternate font override path, mono font, several type tokens, surface relationships, radii, and multiple component patterns were observed directly in delivered HTML and bundled CSS.
