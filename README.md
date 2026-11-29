@@ -54,7 +54,7 @@ Khi token hết hạn, vào **Connections → Replace token** để thay token. 
 
 1. Trong **Domains**, bấm **Add domain**, chọn kết nối **Account API Token** và nhập domain gốc đã sở hữu, ví dụ `example.com`. Nếu kết nối chưa thấy domain nào, sao chép **Account ID** từ Cloudflare Dashboard rồi nhập vào Toolkit. [Cách tìm Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
 2. Bấm **Create zone** để tạo zone kiểu **Full setup**. Tài liệu Cloudflare liệt kê `Zone Edit` hoặc `DNS Edit` cho API tạo zone. [Quyền API tạo zone](https://developers.cloudflare.com/api/resources/zones/methods/create/)
-3. Nếu domain đang chạy website hoặc email, bấm **Open Cloudflare DNS** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy nameservers**, rồi cập nhật nameserver tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
+3. Nếu domain đang chạy website hoặc email, bấm **Open Cloudflare DNS** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy** bên cạnh từng nameserver rồi dán vào ô tương ứng tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
 4. Mở lại domain và bấm **Refresh domains** để xem Cloudflare đã chuyển trạng thái từ **Pending** sang **Active** chưa.
 
 ## Khóa vault

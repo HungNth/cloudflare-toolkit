@@ -105,7 +105,7 @@ async function pressKey(session, key, windowsVirtualKeyCode) {
 
 const zoneA = { id: "zone-a", name: "example.test", account: { id: "a".repeat(32), name: "Acme" } };
 const zoneB = { id: "zone-b", name: "example.test", account: { id: "b".repeat(32), name: "Bureau" } };
-const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account, status: "initializing" };
+const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account, status: "initializing", type: "full", name_servers: [] };
 const zoneDenied = {
   id: "zone-denied", name: "denied.test", account: zoneA.account, status: "pending", type: "partial",
   name_servers: ["not-for-delegation.test"],
@@ -395,7 +395,9 @@ function writes() {
 async function exerciseRecords(tab) {
   await click(tab, zoneDenied.name);
   await see(tab, "Pending", '[aria-label="Domain setup"]');
-  assert.equal(await evaluate(tab.id, `${buttons("Copy nameservers")}.length`), 0);
+  const hasCopyButton = `[...document.querySelectorAll('[aria-label="Domain setup"] button')]
+    .some(button => button.textContent.includes("Copy"))`;
+  assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Retry");
   await see(tab, "denied access", '[role="alert"]');
@@ -403,6 +405,7 @@ async function exerciseRecords(tab) {
   await click(tab, zoneEmpty.name);
   await see(tab, "Initializing", '[aria-label="Domain setup"] button[aria-expanded="true"]');
   await see(tab, "No DNS records in this domain");
+  assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await click(tab, "Back to domains");
   await click(tab, zoneB.name, undefined, 1);
   await see(tab, "198.51.100.1");
@@ -788,8 +791,23 @@ async function exerciseDomainCreation(tab, url) {
   await expectSetup(true);
   await see(tab, nameservers[1], setup);
   await see(tab, "at your registrar", setup);
-  await click(tab, "Copy nameservers", setup);
-  await see(tab, "Nameservers copied.", setup);
+  const origin = await evaluate(tab.id, "location.origin");
+  await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
+  for (const hostname of nameservers) {
+    await click(tab, `Copy ${hostname}`, setup);
+    await see(tab, "Copied", `${setup} li:has(button[aria-label="Copy ${hostname}"])`);
+    assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), hostname);
+    assert.equal(await evaluate(tab.id,
+      `[...document.querySelectorAll('${setup} li')].filter(row => row.innerText.includes("Copied")).length`), 1);
+  }
+  await evaluate(tab.id, `navigator.clipboard.writeText = async () => {
+    throw new DOMException("Clipboard unavailable", "NotAllowedError");
+  }`);
+  await click(tab, `Copy ${nameservers[0]}`, setup);
+  await see(tab, "Could not copy nameserver", `${setup} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), nameservers[1]);
+  await evaluate(tab.id, "delete navigator.clipboard.writeText");
+  await send("Browser.resetPermissions");
   assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
   await click(tab, "Domain status Pending", setup);
   await expectSetup(false);
