@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { listZones, type Zone } from "@/lib/cloudflare";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, useAction } from "./controls";
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { AddDomainForm } from "./domain-onboarding";
 import { Records } from "./records";
 
 interface Domain {
@@ -12,15 +13,23 @@ interface Domain {
   connections: Connection[];
 }
 
+interface Selection {
+  zone: Zone;
+  connectionId: string;
+}
+
+type DashboardView = "domains" | "connections";
 type ZoneResult = { zones: Zone[] } | { error: string };
 
 function useZones(sessionId: string, connections: Connection[]) {
   const [results, setResults] = useState<Record<string, ZoneResult>>({});
   const [attempt, setAttempt] = useState(0);
+  const createdRevision = useRef(new Map<string, number>());
 
   useEffect(() => {
     let current = true;
     for (const { id } of connections) {
+      const revision = createdRevision.current.get(id);
       async function load() {
         let result: ZoneResult;
         try {
@@ -28,6 +37,7 @@ function useZones(sessionId: string, connections: Connection[]) {
         } catch (error) {
           result = { error: errorMessage(error) };
         }
+        if (createdRevision.current.get(id) !== revision) return;
         if (current) setResults((prior) => ({ ...prior, [id]: result }));
       }
       void load();
@@ -37,6 +47,17 @@ function useZones(sessionId: string, connections: Connection[]) {
 
   return {
     results,
+    includeCreated(connectionId: string, zone: Zone) {
+      createdRevision.current.set(connectionId, (createdRevision.current.get(connectionId) ?? 0) + 1);
+      setResults((prior) => {
+        const current = prior[connectionId];
+        if (!current || !("zones" in current)) return prior;
+        return {
+          ...prior,
+          [connectionId]: { zones: [...current.zones.filter(({ id }) => id !== zone.id), zone] },
+        };
+      });
+    },
     reload() {
       setResults({});
       setAttempt((value) => value + 1);
@@ -63,18 +84,43 @@ function groupDomains(connections: Connection[], results: Record<string, ZoneRes
   );
 }
 
+function domainDestinations(connections: Connection[], results: Record<string, ZoneResult>) {
+  return connections.flatMap((connection) => {
+    const result = results[connection.id];
+    if (!connection.accountToken || !result || !("zones" in result)) return [];
+    const account = result.zones[0]?.account;
+    if (result.zones.length && (!account?.id || result.zones.some((zone) => zone.account.id !== account.id))) return [];
+    return [{ connection, account }];
+  });
+}
+
+function domainSelection(selected: Selection | undefined, connections: Connection[], results: Record<string, ZoneResult>) {
+  if (!selected) return undefined;
+  const connection = connections.find(({ id }) => id === selected.connectionId);
+  if (!connection) return undefined;
+  const result = results[connection.id];
+  return {
+    connection,
+    zone: result && "zones" in result ? result.zones.find(({ id }) => id === selected.zone.id) : selected.zone,
+    error: result && "error" in result ? result.error : undefined,
+    refreshing: !result,
+  };
+}
+
 export function Dashboard({ sessionId, connections }: { sessionId: string; connections: Connection[] }) {
-  const [view, setView] = useState<"domains" | "connections">("domains");
-  const [selected, setSelected] = useState<{ zone: Zone; connectionId: string }>();
+  const [view, setView] = useState<DashboardView>("domains");
+  const [selected, setSelected] = useState<Selection>();
   const [choose, setChoose] = useState<string>();
+  const [addingDomain, setAddingDomain] = useState(false);
   const [form, setForm] = useState<{ connection?: Connection }>();
   const [remove, setRemove] = useState<Connection>();
-  const { results, reload } = useZones(sessionId, connections);
-  const lock = useAction();
+  const { results, reload, includeCreated } = useZones(sessionId, connections);
   const domains = groupDomains(connections, results);
-  const selectedConnection = connections.find(({ id }) => id === selected?.connectionId);
+  const selection = domainSelection(selected, connections, results);
+  const zone = selection?.zone;
   const chosenDomain = domains.find(({ zone }) => zone.id === choose);
   const loading = connections.some(({ id }) => !results[id]);
+  const destinations = domainDestinations(connections, results);
 
   function open(zone: Zone, connectionId: string) {
     setSelected({ zone, connectionId });
@@ -88,28 +134,20 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
 
   return (
     <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:py-10">
-      <aside className="flex flex-wrap items-start gap-2 md:flex-col">
-        <nav aria-label="Toolkit" className="flex flex-wrap gap-1 md:w-full md:flex-col">
-          <Button variant={view === "domains" ? "outline" : "ghost"} aria-current={view === "domains" ? "page" : undefined}
-            type="button" className="md:justify-start" onClick={() => navigate("domains")}>Domains</Button>
-          <Button variant={view === "connections" ? "outline" : "ghost"} aria-current={view === "connections" ? "page" : undefined}
-            type="button" className="md:justify-start" onClick={() => navigate("connections")}>Connections</Button>
-        </nav>
-        <div className="md:mt-4 md:w-full md:border-t md:border-border md:pt-4">
-          <Button type="button" variant="ghost" disabled={lock.busy} onClick={() => void lock.run(() => lockVault(sessionId))}>Lock vault</Button>
-          {lock.error && <ErrorMessage message={lock.error} />}
-        </div>
-      </aside>
+      <DashboardNavigation view={view} navigate={navigate} sessionId={sessionId} />
       <main className="min-w-0">
-        {selected && selectedConnection ? (
-          <Records key={`${selected.zone.id}:${selectedConnection.id}`} zone={selected.zone}
-            connection={selectedConnection} sessionId={sessionId} back={() => navigate("domains")} />
+        {selection && zone ? (
+          <Records key={`${zone.id}:${selection.connection.id}`} zone={zone}
+            connection={selection.connection} sessionId={sessionId} back={() => navigate("domains")}
+            refreshing={selection.refreshing} refreshError={selection.error}
+            refresh={() => {
+              setSelected({ zone, connectionId: selection.connection.id });
+              reload();
+            }} />
         ) : (
-          <div className="grid gap-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-3xl font-semibold tracking-tight">{view === "domains" ? "Domains" : "Connections"}</h1>
-              <Button type="button" onClick={() => setForm({})}>Add connection</Button>
-            </div>
+          <DashboardCatalog view={view} canAddDomain={destinations.length > 0} unavailable={Boolean(selection)}
+            hasConnections={connections.length > 0} addConnection={() => setForm({})} addDomain={() => setAddingDomain(true)}
+            refresh={() => { setSelected(undefined); reload(); }}>
             {view === "domains"
               ? <DomainList connections={connections} results={results} domains={domains} loading={loading}
                   select={({ zone, connections: available }) => {
@@ -119,24 +157,21 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
                   }} />
               : <ConnectionList connections={connections} results={results}
                   replace={(connection) => setForm({ connection })} remove={setRemove} />}
-            {connections.length > 0 && <Button type="button" variant="outline" className="justify-self-start" onClick={reload}>Refresh domains</Button>}
-          </div>
+          </DashboardCatalog>
         )}
       </main>
       {chosenDomain && (
-        <Modal title="Choose a connection" description={`${chosenDomain.zone.name} · ${chosenDomain.zone.account.name}`} dismiss={() => setChoose(undefined)}>
-          <ul className="grid gap-2">
-            {chosenDomain.connections.map(({ id, email }, index) => (
-              <li key={id}>
-                <Button type="button" variant="outline" className="w-full wrap-anywhere" disabled={loading}
-                  onClick={() => open(chosenDomain.zone, id)}>
-                  {email}{chosenDomain.connections.filter((connection) => connection.email === email).length > 1 && ` · Connection ${index + 1}`}
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <Button type="button" variant="ghost" onClick={() => setChoose(undefined)}>Cancel</Button>
-        </Modal>
+        <ChooseConnection domain={chosenDomain} loading={loading}
+          select={(id) => open(chosenDomain.zone, id)} dismiss={() => setChoose(undefined)} />
+      )}
+      {addingDomain && (
+        <AddDomainForm sessionId={sessionId} destinations={destinations} dismiss={() => setAddingDomain(false)}
+          refresh={() => { setAddingDomain(false); reload(); }}
+          created={(zone, connectionId) => {
+            setAddingDomain(false);
+            includeCreated(connectionId, zone);
+            open(zone, connectionId);
+          }} />
       )}
       {form && <ConnectionForm sessionId={sessionId} connection={form.connection} dismiss={() => setForm(undefined)} />}
       {remove && (
@@ -147,6 +182,78 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
           }} />
       )}
     </div>
+  );
+}
+
+function DashboardNavigation({ view, navigate, sessionId }: {
+  view: DashboardView;
+  navigate: (view: DashboardView) => void;
+  sessionId: string;
+}) {
+  const lock = useAction();
+  return (
+    <aside className="flex flex-wrap items-start gap-2 md:flex-col">
+      <nav aria-label="Toolkit" className="flex flex-wrap gap-1 md:w-full md:flex-col">
+        <Button variant={view === "domains" ? "outline" : "ghost"} aria-current={view === "domains" ? "page" : undefined}
+          type="button" className="md:justify-start" onClick={() => navigate("domains")}>Domains</Button>
+        <Button variant={view === "connections" ? "outline" : "ghost"} aria-current={view === "connections" ? "page" : undefined}
+          type="button" className="md:justify-start" onClick={() => navigate("connections")}>Connections</Button>
+      </nav>
+      <div className="md:mt-4 md:w-full md:border-t md:border-border md:pt-4">
+        <Button type="button" variant="ghost" disabled={lock.busy} onClick={() => void lock.run(() => lockVault(sessionId))}>Lock vault</Button>
+        {lock.error && <ErrorMessage message={lock.error} />}
+      </div>
+    </aside>
+  );
+}
+
+function DashboardCatalog({ view, canAddDomain, unavailable, hasConnections, addConnection, addDomain, refresh, children }: {
+  view: DashboardView;
+  canAddDomain: boolean;
+  unavailable: boolean;
+  hasConnections: boolean;
+  addConnection: () => void;
+  addDomain: () => void;
+  refresh: () => void;
+  children: ReactNode;
+}) {
+  const showAddDomain = view === "domains" && canAddDomain;
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight">{view === "domains" ? "Domains" : "Connections"}</h1>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant={showAddDomain ? "outline" : "default"} onClick={addConnection}>Add connection</Button>
+          {showAddDomain && <Button type="button" onClick={addDomain}>Add domain</Button>}
+        </div>
+      </div>
+      {unavailable && <ErrorMessage message="This domain is no longer available through the selected connection." />}
+      {children}
+      {hasConnections && <Button type="button" variant="outline" className="justify-self-start" onClick={refresh}>Refresh domains</Button>}
+    </div>
+  );
+}
+
+function ChooseConnection({ domain, loading, select, dismiss }: {
+  domain: Domain;
+  loading: boolean;
+  select: (id: string) => void;
+  dismiss: () => void;
+}) {
+  return (
+    <Modal title="Choose a connection" description={`${domain.zone.name} · ${domain.zone.account.name}`} dismiss={dismiss}>
+      <ul className="grid gap-2">
+        {domain.connections.map(({ id, email }, index) => (
+          <li key={id}>
+            <Button type="button" variant="outline" className="w-full wrap-anywhere" disabled={loading}
+              onClick={() => select(id)}>
+              {email}{domain.connections.filter((connection) => connection.email === email).length > 1 && ` · Connection ${index + 1}`}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button type="button" variant="ghost" onClick={dismiss}>Cancel</Button>
+    </Modal>
   );
 }
 
@@ -213,6 +320,7 @@ function ConnectionList({ connections, results, replace, remove }: {
           <li key={connection.id} className="grid gap-3 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
             <div className="min-w-0">
               <p className="wrap-anywhere font-medium">{connection.email}</p>
+              <p className="text-sm text-muted-foreground">{connection.accountToken ? "Account API Token" : "User API Token"}</p>
               {result && "error" in result
                 ? <p role="alert" className="text-sm text-destructive">{result.error}</p>
                 : <p className="text-sm text-muted-foreground">{result ? `${result.zones.length} domains` : "Checking access…"}</p>}
@@ -237,7 +345,7 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
   const { busy, error, run } = useAction();
   return (
     <Modal title={connection ? "Replace API token" : "Add Cloudflare connection"}
-      description="Use a scoped Cloudflare user API token with Zone Read and DNS Edit for the domains you want to manage."
+      description="Use a scoped token with Zone Read to list domains. DNS Read or DNS Edit controls access to DNS records."
       dismiss={dismiss} busy={busy}>
       <form className="grid gap-4" onSubmit={(event) => {
         const data = formData(event);
@@ -245,13 +353,19 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
           const token = String(data.get("token")).trim();
           if (!token) throw new Error("Enter an API token.");
           const email = connection?.email ?? String(data.get("email")).trim();
-          await storeConnection(sessionId, email, token, connection?.id);
+          await storeConnection(sessionId, {
+            email, token, accountToken: data.get("tokenType") === "account",
+          }, connection?.id);
           dismiss();
         });
       }}>
         {connection
           ? <p className="wrap-anywhere text-sm font-medium">{connection.email}</p>
           : <Field label="Management email" name="email" type="email" autoComplete="off" required />}
+        <SelectField label="Token type" name="tokenType" defaultValue={connection?.accountToken ? "account" : "user"}>
+          <option value="user">User API Token</option>
+          <option value="account">Account API Token</option>
+        </SelectField>
         <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required />
         {error && <ErrorMessage message={error} />}
         <div className="flex justify-end gap-2">

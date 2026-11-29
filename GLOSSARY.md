@@ -8,18 +8,38 @@ Cloudflare Toolkit is a Chrome extension for people who use Cloudflare.
 
 Cloudflare's web console for managing Cloudflare accounts and services.
 
+**Cloudflare account**
+
+The Cloudflare workspace that holds **Domains** and can own **Account API Tokens**. A new account can have zero domains.
+
 **Toolkit dashboard**
 
 The workspace in Cloudflare Toolkit where a user sees domains across Cloudflare accounts and manages their DNS records.
 
 **Domain**
 
-A DNS zone managed in a Cloudflare account. For example, `example.com` can be a domain with a DNS record for `www.example.com`.
+A DNS zone managed in a **Cloudflare account**. For example, `example.com` can be a domain with a DNS record for `www.example.com`.
+
+**Add domain**
+
+Onboarding a domain the user already owns into a selected **Cloudflare account** with Full setup.
+
+**Domain status**
+
+The state Cloudflare reports for a **Domain**. A new Full setup domain is **Pending** while Cloudflare waits for the nameserver change and **Active** once Cloudflare verifies the change.
 
 **Connection**
 
-Access to Cloudflare through one user API token. A connection has a **Management email** and can cover domains in several Cloudflare accounts.
+Access to Cloudflare through one **User API Token** or one **Account API Token**.
+
+**User API Token**
+
+A token that acts on behalf of a Cloudflare user and can grant scoped access across their **Cloudflare accounts**.
+
+**Account API Token**
+
+A token owned by a single **Cloudflare account**, with access defined by its policies.
 
 **Management email**
 
-The email address a user assigns to a **Connection** to recognize it in the **Toolkit dashboard**. The Cloudflare account name identifies the account that holds each **Domain**.
+The contact email a user assigns to a **Connection** of either token type. The **Cloudflare account** name identifies the account that holds each **Domain**.
