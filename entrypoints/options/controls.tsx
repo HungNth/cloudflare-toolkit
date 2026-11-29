@@ -1,0 +1,103 @@
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Dialog } from "@base-ui/react/dialog";
+import { Input } from "@base-ui/react/input";
+import { type ComponentProps, type FormEvent, type ReactNode, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+const controlClass = "min-h-11 w-full rounded-lg border border-control bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const backdrop = "fixed inset-0 bg-black/35";
+const panel = "fixed top-1/2 left-1/2 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-lg border border-border bg-background p-5 shadow-lg sm:p-6";
+
+export function Field({ label, ...props }: ComponentProps<typeof Input> & { label: string }) {
+  return (
+    <label className="grid gap-1.5 text-sm font-medium">
+      {label}
+      <Input {...props} className={controlClass} />
+    </label>
+  );
+}
+
+export function ErrorMessage({ message }: { message: string }) {
+  return <p role="alert" className="rounded-lg border border-destructive/25 bg-background p-3 text-sm text-destructive">{message}</p>;
+}
+
+export function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Something went wrong. Try again.";
+}
+
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { busy, error, run };
+}
+
+export function Modal({ title, description, dismiss, children, busy }: {
+  title: string;
+  description: string;
+  dismiss: () => void;
+  children: ReactNode;
+  busy?: boolean;
+}) {
+  return (
+    <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Popup className={panel}>
+          <Dialog.Title className="text-xl font-semibold">{title}</Dialog.Title>
+          <Dialog.Description className="text-sm text-muted-foreground">{description}</Dialog.Description>
+          {children}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function Confirm({ title, description, actionLabel, dismiss, confirm }: {
+  title: string;
+  description: string;
+  actionLabel: string;
+  dismiss: () => void;
+  confirm: () => Promise<void>;
+}) {
+  const { busy, error, run } = useAction();
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <AlertDialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className={backdrop} />
+        <AlertDialog.Popup className={panel} initialFocus={cancel}>
+          <AlertDialog.Title className="text-xl font-semibold">{title}</AlertDialog.Title>
+          <AlertDialog.Description className="wrap-anywhere text-sm text-muted-foreground">{description}</AlertDialog.Description>
+          {error && <ErrorMessage message={error} />}
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>
+              Cancel
+            </AlertDialog.Close>
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => void run(confirm)}>
+              {busy ? "Working…" : actionLabel}
+            </Button>
+          </div>
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
+export function formData(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  return new FormData(event.currentTarget);
+}

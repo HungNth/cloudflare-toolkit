@@ -434,6 +434,12 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 - Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
 - Use a 1px dark border to define the primary action on the warm surface. Give it a dark keyboard focus outline with a visible gap from the control.
 
+The popup action **Open Cloudflare Toolkit** opens the options page. Use the light Docs styling and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
+
+Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+
+Selecting a domain opens its **DNS Records** table. Show every record type. Offer create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
+
 **Known Gaps**
 
 This extraction is strong on directly observed brand patterns from the live homepage, a live product page, the live pricing page, and a live Cloudflare docs page fetched on 2026-05-19. The orange family, dark footer palette, main font stack, alternate font override path, mono font, several type tokens, surface relationships, radii, and multiple component patterns were observed directly in delivered HTML and bundled CSS.
