@@ -105,7 +105,7 @@ async function pressKey(session, key, windowsVirtualKeyCode) {
 
 const zoneA = { id: "zone-a", name: "example.test", account: { id: "a".repeat(32), name: "Acme" } };
 const zoneB = { id: "zone-b", name: "example.test", account: { id: "b".repeat(32), name: "Bureau" } };
-const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account };
+const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account, status: "initializing", type: "full", name_servers: [] };
 const zoneDenied = {
   id: "zone-denied", name: "denied.test", account: zoneA.account, status: "pending", type: "partial",
   name_servers: ["not-for-delegation.test"],
@@ -395,13 +395,17 @@ function writes() {
 async function exerciseRecords(tab) {
   await click(tab, zoneDenied.name);
   await see(tab, "Pending", '[aria-label="Domain setup"]');
-  assert.equal(await evaluate(tab.id, `${buttons("Copy nameservers")}.length`), 0);
+  const hasCopyButton = `[...document.querySelectorAll('[aria-label="Domain setup"] button')]
+    .some(button => button.textContent.includes("Copy"))`;
+  assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Retry");
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Back to domains");
   await click(tab, zoneEmpty.name);
+  await see(tab, "Initializing", '[aria-label="Domain setup"] button[aria-expanded="true"]');
   await see(tab, "No DNS records in this domain");
+  assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await click(tab, "Back to domains");
   await click(tab, zoneB.name, undefined, 1);
   await see(tab, "198.51.100.1");
@@ -526,6 +530,90 @@ async function headerCheckboxState(tab) {
     const input = document.querySelector('input[aria-label="Select all DNS records"]');
     return input ? { checked: input.checked, indeterminate: input.indeterminate } : null;
   })()`);
+}
+
+async function exerciseCompactRecords(tab) {
+  const txt = {
+    id: "multiline", type: "TXT", ttl: 60,
+    name: `_verification.${"a".repeat(60)}.${"b".repeat(60)}.example.test`,
+    content: `"first line"\n"second line ${"x".repeat(80)}"`,
+  };
+  zoneRecords.set(zoneA.id, [original, txt, srv]);
+  await click(tab, "Back to domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, "SRV", "table");
+
+  await setRowSelected(tab, `Select TXT ${txt.name}`, true);
+  for (const width of [1440, 390]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
+    const layout = await evaluate(tab.id, `(() => {
+      const region = document.querySelector('[aria-label="DNS Records table"]');
+      const table = region.querySelector("table");
+      const [, , name, value] = table.tHead.rows[0].cells;
+      return {
+        nameWidth: name.offsetWidth, valueWidth: value.offsetWidth,
+        heights: [...table.tBodies[0].rows].map(row => row.getBoundingClientRect().height),
+        pageOverflows: document.documentElement.scrollWidth > innerWidth,
+        tableScrolls: region.scrollWidth > region.clientWidth,
+      };
+    })()`);
+    const nameShare = layout.nameWidth / (layout.nameWidth + layout.valueWidth);
+    assert(nameShare > 0.62 && nameShare < 0.71, JSON.stringify(layout));
+    assert(Math.max(...layout.heights) - Math.min(...layout.heights) <= 1, JSON.stringify(layout));
+    assert.equal(layout.pageOverflows, false);
+    assert.equal(layout.tableScrolls, width === 390);
+    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Value ${layout.valueWidth}px, row heights ${layout.heights.join("/")}px`);
+    const tableRow = "table tbody tr";
+    assert.equal(await evaluate(tab.id, `document.querySelectorAll("${tableRow}:first-child td:nth-child(4) button").length`), 0);
+    for (const [row, field, fullText] of [
+      [2, "name", txt.name],
+      [2, "value", txt.content],
+      [3, "value", '{"priority":10,"weight":5,"port":5060,"target":"sip.example.test"}'],
+    ]) {
+      const scope = `${tableRow}:nth-child(${row})`;
+      const label = `Inspect full ${field}`;
+      const trigger = `${buttons(label, scope)}[0]`;
+      const singleLine = await evaluate(tab.id, `(() => {
+        const text = document.createTreeWalker(${trigger}, NodeFilter.SHOW_TEXT).nextNode();
+        const preview = text.parentElement;
+        const style = getComputedStyle(preview);
+        const overflows = preview.scrollHeight > preview.clientHeight || preview.scrollWidth > preview.clientWidth;
+        const ellipsis = style.textOverflow === "ellipsis" || style.webkitLineClamp === "1";
+        return overflows && ellipsis && preview.clientHeight <= parseFloat(style.lineHeight) + 1;
+      })()`);
+      assert(singleLine, `${field} preview must show one ellipsized line at ${width}px`);
+      if (field === "name") await click(tab, label, scope);
+      else {
+        await evaluate(tab.id, `${trigger}.focus()`);
+        await pressKey(tab.id, "Enter", 13);
+      }
+      await see(tab, fullText, '[role="dialog"]');
+      const inspection = await evaluate(tab.id, `(() => {
+        const popup = document.querySelector('[role="dialog"]');
+        const selection = window.getSelection();
+        selection.selectAllChildren(popup);
+        const anchor = ${trigger}.getBoundingClientRect();
+        const box = popup.getBoundingClientRect();
+        return {
+          text: selection.toString(),
+          selectable: getComputedStyle(popup).userSelect !== "none",
+          anchored: box.left < anchor.right && box.right > anchor.left &&
+            Math.min(Math.abs(box.top - anchor.bottom), Math.abs(anchor.top - box.bottom)) <= 12,
+          height: ${trigger}.closest("tr").getBoundingClientRect().height,
+        };
+      })()`);
+      assert.equal(inspection.text, fullText);
+      assert(inspection.selectable && inspection.anchored, JSON.stringify(inspection));
+      assert.equal(inspection.height, layout.heights[row - 1]);
+      await pressKey(tab.id, "Escape", 27);
+      await eventually("Escape restores focus to the cell", () => evaluate(tab.id,
+        `!document.querySelector('[role="dialog"]') && document.activeElement === ${trigger}`));
+      assert.equal(await evaluate(tab.id, `document.querySelector("${tableRow}:nth-child(2) input").checked`), true);
+    }
+  }
+  await send("Emulation.clearDeviceMetricsOverride", {}, tab.id);
+  console.log("Compact DNS rows, anchored full text, keyboard focus and table-only scrolling at 1440 and 390 pixels");
 }
 
 async function exerciseBulkProxy(tab) {
@@ -779,13 +867,58 @@ async function exerciseDomainCreation(tab, url) {
   await click(tab, "example.co.uk");
   const setup = '[aria-label="Domain setup"]';
   await see(tab, "Pending", setup);
+  const disclosure = `${setup} button[aria-expanded]`;
+  async function expectSetup(expanded) {
+    assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)})?.getAttribute("aria-expanded")`), String(expanded));
+    assert.equal(await evaluate(tab.id, `Boolean(document.querySelector('${setup} a')?.checkVisibility())`), expanded);
+  }
+  await expectSetup(true);
   await see(tab, nameservers[1], setup);
-  await click(tab, "Copy nameservers", setup);
-  await see(tab, "Nameservers copied.", setup);
+  await see(tab, "at your registrar", setup);
+  const origin = await evaluate(tab.id, "location.origin");
+  await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
+  for (const hostname of nameservers) {
+    await click(tab, `Copy ${hostname}`, setup);
+    await see(tab, "Copied", `${setup} li:has(button[aria-label="Copy ${hostname}"])`);
+    assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), hostname);
+    assert.equal(await evaluate(tab.id,
+      `[...document.querySelectorAll('${setup} li')].filter(row => row.innerText.includes("Copied")).length`), 1);
+  }
+  await evaluate(tab.id, `navigator.clipboard.writeText = async () => {
+    throw new DOMException("Clipboard unavailable", "NotAllowedError");
+  }`);
+  await click(tab, `Copy ${nameservers[0]}`, setup);
+  await see(tab, "Could not copy nameserver", `${setup} [role="alert"]`);
+  assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), nameservers[1]);
+  await evaluate(tab.id, "delete navigator.clipboard.writeText");
+  await send("Browser.resetPermissions");
   assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
+  await click(tab, "Domain status Pending", setup);
+  await expectSetup(false);
+  await click(tab, "Refresh domains", setup);
+  await see(tab, "Refresh domains", setup);
+  await expectSetup(false);
+  denied.add(bureauToken);
+  await click(tab, "Refresh domains", setup);
+  await see(tab, "denied access", `${setup} [role="alert"]`);
+  await expectSetup(false);
+  denied.delete(bureauToken);
+  await click(tab, "Domain status Pending", setup);
+  await expectSetup(true);
   onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
   await click(tab, "Refresh domains", setup);
   await see(tab, "Active", setup);
+  await expectSetup(false);
+  await evaluate(tab.id, `document.querySelector('${disclosure}').focus()`);
+  await pressKey(tab.id, "Enter", 13);
+  await expectSetup(true);
+  await click(tab, "Refresh domains", setup);
+  await see(tab, "Refresh domains", setup);
+  await expectSetup(true);
+  await click(tab, "Back to domains");
+  await click(tab, "example.co.uk");
+  await see(tab, "Active", setup);
+  await expectSetup(false);
   const activeIndex = onboardedZones.findIndex(({ name }) => name === "example.co.uk");
   onboardedZones.splice(activeIndex, 1);
   await click(tab, "Refresh domains", setup);
@@ -795,7 +928,7 @@ async function exerciseDomainCreation(tab, url) {
   await see(tab, "Domains", "h1");
   await see(tab, bureauEmail, "table");
   assert.equal(requests.filter(({ pathname }) => pathname.endsWith("/zone-example.co.uk/dns_records")).length, readsBefore);
-  console.log("Reopened pending domain shows nameservers and refreshes to Active or unavailable");
+  console.log("Setup disclosure follows activation, preserves manual choices on refresh, and resets on reentry");
   await click(tab, "Connections");
   await click(tab, "Remove", 'li:has(p)', 2);
   await click(tab, "Remove connection", '[role="alertdialog"]');
@@ -865,6 +998,7 @@ async function exerciseDashboard(output, url) {
   delayOverlap = false;
   assert.equal(await evaluate(first.id, 'document.querySelectorAll("tbody tr").length'), 4);
   await exerciseRecords(first);
+  await exerciseCompactRecords(first);
   await exerciseBulkProxy(first);
   await exerciseBulkDelete(first);
   zoneRecords.set(zoneA.id, [original, similar, caa]);
