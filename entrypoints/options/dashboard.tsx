@@ -5,21 +5,31 @@ import { listZones, type Zone } from "@/lib/cloudflare";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import {
+  accountFilterOptions,
+  type Domain,
+  type DomainFilters,
+  type DomainSort,
+  emailFilterOptions,
+  filterDomains,
+  groupDomains,
+  isDomainSort,
+  readDomainSort,
+  sortDomains,
+  writeDomainSort,
+  type ZoneResult,
+} from "./domain-catalog";
 import { AddDomainForm } from "./domain-onboarding";
+import { DomainSearch } from "./domain-search";
 import { Records } from "./records";
-
-interface Domain {
-  zone: Zone;
-  connections: Connection[];
-}
 
 interface Selection {
   zone: Zone;
   connectionId: string;
+  revision: number;
 }
 
 type DashboardView = "domains" | "connections";
-type ZoneResult = { zones: Zone[] } | { error: string };
 
 function useZones(sessionId: string, connections: Connection[]) {
   const [results, setResults] = useState<Record<string, ZoneResult>>({});
@@ -65,25 +75,6 @@ function useZones(sessionId: string, connections: Connection[]) {
   };
 }
 
-function groupDomains(connections: Connection[], results: Record<string, ZoneResult>) {
-  const domains = new Map<string, Domain>();
-  for (const connection of connections) {
-    const result = results[connection.id];
-    if (!result || !("zones" in result)) continue;
-    for (const zone of result.zones) {
-      const domain = domains.get(zone.id);
-      if (!domain) {
-        domains.set(zone.id, { zone, connections: [connection] });
-      } else if (!domain.connections.includes(connection)) {
-        domain.connections.push(connection);
-      }
-    }
-  }
-  return [...domains.values()].sort((a, b) =>
-    a.zone.name.localeCompare(b.zone.name) || a.zone.account.name.localeCompare(b.zone.account.name),
-  );
-}
-
 function domainDestinations(connections: Connection[], results: Record<string, ZoneResult>) {
   return connections.flatMap((connection) => {
     const result = results[connection.id];
@@ -100,6 +91,7 @@ function domainSelection(selected: Selection | undefined, connections: Connectio
   if (!connection) return undefined;
   const result = results[connection.id];
   return {
+    revision: selected.revision,
     connection,
     zone: result && "zones" in result ? result.zones.find(({ id }) => id === selected.zone.id) : selected.zone,
     error: result && "error" in result ? result.error : undefined,
@@ -114,17 +106,45 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
   const [addingDomain, setAddingDomain] = useState(false);
   const [form, setForm] = useState<{ connection?: Connection }>();
   const [remove, setRemove] = useState<Connection>();
+  const [sort, setSort] = useState<DomainSort>("name");
+  const [filters, setFilters] = useState<DomainFilters>({ accountId: "", email: "" });
+  const sortTouched = useRef(false);
+  const openRevision = useRef(0);
   const { results, reload, includeCreated } = useZones(sessionId, connections);
   const domains = groupDomains(connections, results);
+  const visibleDomains = sortDomains(filterDomains(domains, filters), sort);
+  const accounts = accountFilterOptions(domains);
+  const emails = emailFilterOptions(domains);
   const selection = domainSelection(selected, connections, results);
   const zone = selection?.zone;
+  const openDomain = zone ? domains.find((domain) => domain.zone.id === zone.id) : undefined;
   const chosenDomain = domains.find(({ zone }) => zone.id === choose);
   const loading = connections.some(({ id }) => !results[id]);
   const destinations = domainDestinations(connections, results);
 
+  useEffect(() => {
+    let current = true;
+    void readDomainSort().then((saved) => {
+      if (current && !sortTouched.current) setSort(saved);
+    });
+    return () => { current = false; };
+  }, []);
+
+  function updateSort(next: DomainSort) {
+    sortTouched.current = true;
+    setSort(next);
+    void writeDomainSort(next);
+  }
+
   function open(zone: Zone, connectionId: string) {
-    setSelected({ zone, connectionId });
+    setSelected({ zone, connectionId, revision: ++openRevision.current });
     setChoose(undefined);
+  }
+
+  function selectDomain(domain: Domain) {
+    const [only, other] = domain.connections;
+    if (only && !other) open(domain.zone, only.id);
+    else setChoose(domain.zone.id);
   }
 
   function navigate(page: typeof view) {
@@ -137,11 +157,14 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
       <DashboardNavigation view={view} navigate={navigate} sessionId={sessionId} />
       <main className="min-w-0">
         {selection && zone ? (
-          <Records key={`${zone.id}:${selection.connection.id}`} zone={zone}
-            connection={selection.connection} sessionId={sessionId} back={() => navigate("domains")}
+          <Records key={`${zone.id}:${selection.connection.id}:${selection.revision}`} zone={zone}
+            accountLabel={openDomain?.accountLabel ?? zone.account.name}
+            connection={selection.connection} sessionId={sessionId}
+            search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
+            back={() => navigate("domains")}
             refreshing={selection.refreshing} refreshError={selection.error}
             refresh={() => {
-              setSelected({ zone, connectionId: selection.connection.id });
+              setSelected((prior) => prior ? { ...prior, zone } : undefined);
               reload();
             }} />
         ) : (
@@ -149,12 +172,10 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
             hasConnections={connections.length > 0} addConnection={() => setForm({})} addDomain={() => setAddingDomain(true)}
             refresh={() => { setSelected(undefined); reload(); }}>
             {view === "domains"
-              ? <DomainList connections={connections} results={results} domains={domains} loading={loading}
-                  select={({ zone, connections: available }) => {
-                    const [only, other] = available;
-                    if (only && !other) open(zone, only.id);
-                    else setChoose(zone.id);
-                  }} />
+              ? <DomainList connections={connections} results={results} domains={visibleDomains}
+                  allDomains={domains} accounts={accounts} emails={emails} sort={sort} onSortChange={updateSort}
+                  filters={filters} onFiltersChange={setFilters} loading={loading}
+                  select={selectDomain} />
               : <ConnectionList connections={connections} results={results}
                   replace={(connection) => setForm({ connection })} remove={setRemove} />}
           </DashboardCatalog>
@@ -241,7 +262,7 @@ function ChooseConnection({ domain, loading, select, dismiss }: {
   dismiss: () => void;
 }) {
   return (
-    <Modal title="Choose a connection" description={`${domain.zone.name} · ${domain.zone.account.name}`} dismiss={dismiss}>
+    <Modal title="Choose a connection" description={`${domain.zone.name} · ${domain.accountLabel}`} dismiss={dismiss}>
       <ul className="grid gap-2">
         {domain.connections.map(({ id, email }, index) => (
           <li key={id}>
@@ -257,13 +278,23 @@ function ChooseConnection({ domain, loading, select, dismiss }: {
   );
 }
 
-function DomainList({ connections, results, domains, loading, select }: {
+function DomainList({
+  connections, results, domains, allDomains, accounts, emails, sort, onSortChange, filters, onFiltersChange, loading, select,
+}: {
   connections: Connection[];
   results: Record<string, ZoneResult>;
   domains: Domain[];
+  allDomains: Domain[];
+  accounts: { id: string; label: string }[];
+  emails: string[];
+  sort: DomainSort;
+  onSortChange: (sort: DomainSort) => void;
+  filters: DomainFilters;
+  onFiltersChange: (filters: DomainFilters) => void;
   loading: boolean;
   select: (domain: Domain) => void;
 }) {
+  const hasFilter = Boolean(filters.accountId || filters.email);
   return (
     <>
       {connections.map(({ id, email }) => {
@@ -272,6 +303,32 @@ function DomainList({ connections, results, domains, loading, select }: {
           ? <ErrorMessage key={id} message={`${email} · ${result.error}`} />
           : null;
       })}
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_repeat(3,minmax(0,1fr))_auto]">
+        <DomainSearch domains={allDomains} disabled={loading} onSelect={select} />
+        <SelectField label="Sort by" name="sort" value={sort} onChange={(event) => {
+          const next = event.target.value;
+          if (isDomainSort(next)) onSortChange(next);
+        }}>
+          <option value="name">Domain A–Z</option>
+          <option value="account">Cloudflare account</option>
+          <option value="email">Management email</option>
+        </SelectField>
+        <SelectField label="Cloudflare account" name="accountFilter" value={filters.accountId}
+          onChange={(event) => onFiltersChange({ ...filters, accountId: event.target.value })}>
+          <option value="">All accounts</option>
+          {accounts.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </SelectField>
+        <SelectField label="Management email" name="emailFilter" value={filters.email}
+          onChange={(event) => onFiltersChange({ ...filters, email: event.target.value })}>
+          <option value="">All emails</option>
+          {emails.map((email) => <option key={email} value={email}>{email}</option>)}
+        </SelectField>
+        {hasFilter && (
+          <Button type="button" variant="outline" onClick={() => onFiltersChange({ accountId: "", email: "" })}>
+            Clear filters
+          </Button>
+        )}
+      </div>
       <div className="overflow-x-auto rounded-lg border border-border bg-background">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted">
@@ -282,14 +339,14 @@ function DomainList({ connections, results, domains, loading, select }: {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {domains.map(({ zone, connections: available }) => (
-              <tr key={zone.id}>
+            {domains.map((domain) => (
+              <tr key={domain.zone.id}>
                 <th scope="row" className="px-2 py-1 font-normal">
-                  <Button type="button" variant="link" disabled={loading} onClick={() => select({ zone, connections: available })}>{zone.name}</Button>
+                  <Button type="button" variant="link" disabled={loading} onClick={() => select(domain)}>{domain.zone.name}</Button>
                 </th>
-                <td className="px-4 py-3">{zone.account.name}</td>
+                <td className="px-4 py-3">{domain.accountLabel}</td>
                 <td className="px-4 py-3 wrap-anywhere">
-                  {available.map(({ id, email }) => <div key={id}>{email}</div>)}
+                  {domain.connections.map(({ id, email }) => <div key={id}>{email}</div>)}
                 </td>
               </tr>
             ))}
@@ -298,7 +355,9 @@ function DomainList({ connections, results, domains, loading, select }: {
         {loading && <p role="status" className="p-4 text-sm text-muted-foreground">Loading domains…</p>}
         {!loading && !domains.length && (
           <p className="p-4 text-sm text-muted-foreground">
-            {connections.length ? "No domains are available. Check your connections." : "Add a Cloudflare connection to see your domains."}
+            {allDomains.length > 0
+              ? "No domains match the current filters."
+              : connections.length ? "No domains are available. Check your connections." : "Add a Cloudflare connection to see your domains."}
           </p>
         )}
       </div>

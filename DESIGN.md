@@ -438,6 +438,18 @@ The popup action **Open Cloudflare Toolkit** opens the options page. Use the lig
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
 
+Place **Sort by** above the Domains table. Default to **Domain A–Z** and remember the user's choice on this Chrome profile. **Cloudflare account** and **Management email** each sort alphabetically, then by domain name. For a domain with several management emails, sort by the first email alphabetically and display all of them.
+
+Give the table independent account and management email filters, initially **All accounts** and **All emails**. When both are set, show domains that match both. Let users clear either filter or both together. Preserve the filters when returning from DNS Records and reset them when the Toolkit dashboard reopens.
+
+Filtering by email keeps all management emails visible on each matching domain. Opening a domain with several connections still prompts the user to choose among them. When distinct Cloudflare accounts share a name, append enough trailing characters of their account IDs to distinguish them in the account filter, table, and search results.
+
+Offer **Search domains** on both Domains and DNS Records. Match part of a domain name across all loaded domains, including those outside the table filters. Show the domain name, Cloudflare account, and management email information in each result. A click or Enter opens DNS Records for a domain with one connection. For a domain with several connections, open **Choose a connection**. Clear the search after the user selects a domain.
+
+Trim surrounding whitespace and ignore letter case when matching names. Rank exact matches first, followed by names starting with the query, then other names containing it. The up and down arrow keys move through results, Enter selects a result, and Escape closes the list.
+
+While a DNS add, edit, or delete dialog is open, keep focus in it until the user finishes or cancels the action. Selected record checkboxes alone allow an immediate domain switch. Clear the record selection when the user leaves the domain.
+
 In **Add Cloudflare connection**, list **Account API Token** first and select it by default. Update **Token type** when the entry starts with a recognized token prefix. Allow manual selection for tokens without a recognized prefix.
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
