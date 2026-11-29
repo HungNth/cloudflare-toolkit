@@ -83,7 +83,7 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
   refreshing: boolean;
   refreshError?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string>();
   const { busy, error, run } = useAction();
   if (!zone.status) return null;
 
@@ -102,8 +102,18 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
         <>
           <div className="grid gap-2 text-sm">
             <h2 className="font-semibold">Cloudflare nameservers</h2>
-            <ul className="grid gap-1 font-mono text-xs">
-              {nameservers.map((nameserver) => <li key={nameserver} className="wrap-anywhere">{nameserver}</li>)}
+            <ul className="grid gap-1">
+              {nameservers.map((nameserver) => (
+                <li key={nameserver} className="flex flex-wrap items-center gap-2">
+                  <span className="wrap-anywhere font-mono text-xs">{nameserver}</span>
+                  <Button type="button" variant="outline" aria-label={`Copy ${nameserver}`} disabled={busy}
+                    onClick={() => void run(async () => {
+                      await navigator.clipboard.writeText(nameserver);
+                      setCopied(nameserver);
+                    })}>Copy</Button>
+                  <span role="status">{copied === nameserver && "Copied"}</span>
+                </li>
+              ))}
             </ul>
           </div>
           {zone.status === "pending" && (
@@ -112,19 +122,9 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
         </>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {nameservers.length > 0 && (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => {
-            setCopied(false);
-            void run(async () => {
-              await navigator.clipboard.writeText(nameservers.join("\n"));
-              setCopied(true);
-            });
-          }}>Copy nameservers</Button>
-        )}
         <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
-        {copied && <p role="status" className="text-sm">Nameservers copied.</p>}
       </div>
-      {error && <ErrorMessage message={error} />}
+      {error && <ErrorMessage message={`Could not copy nameserver. ${error}`} />}
     </section>
   );
 }
