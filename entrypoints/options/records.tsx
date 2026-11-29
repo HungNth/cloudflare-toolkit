@@ -1,0 +1,233 @@
+import { useEffect, useState } from "react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { deleteRecord, editableTypes, listRecords, saveRecord, type DnsRecord, type EditableType, type RecordFields, type Zone } from "@/lib/cloudflare";
+import { accessConnection, type Connection } from "@/lib/vault";
+
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, useAction } from "./controls";
+
+type EditableRecord = DnsRecord & { type: EditableType };
+type RecordDialog =
+  | { action: "add" }
+  | { action: "edit" | "delete"; record: EditableRecord };
+
+function editable(record: DnsRecord): record is EditableRecord {
+  return editableTypes.some((type) => type === record.type);
+}
+
+function supportsProxy(type: string) {
+  return type === "A" || type === "AAAA" || type === "CNAME";
+}
+
+export function Records({ zone, connection, sessionId, back }: {
+  zone: Zone;
+  connection: Connection;
+  sessionId: string;
+  back: () => void;
+}) {
+  const [records, setRecords] = useState<DnsRecord[]>();
+  const [readError, setReadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [dialog, setDialog] = useState<RecordDialog>();
+
+  useEffect(() => {
+    let current = true;
+    void listRecords(zone.id, accessConnection(sessionId, connection.id)).then(
+      (result) => { if (current) setRecords(result); },
+      (error) => { if (current) setReadError(errorMessage(error)); },
+    );
+    return () => { current = false; };
+  }, [sessionId, connection.id, zone.id, attempt]);
+
+  async function save(fields: RecordFields, existing?: EditableRecord) {
+    const changes = existing
+      ? Object.fromEntries(Object.entries(fields).filter(([key, value]) => key !== "type" && value !== existing[key as keyof RecordFields]))
+      : fields;
+    if (existing && Object.keys(changes).length === 0) {
+      setDialog(undefined);
+      return;
+    }
+    const recordId = existing?.id;
+    const record = await saveRecord(zone.id, accessConnection(sessionId, connection.id), changes, recordId);
+    setRecords((prior) => recordId
+      ? prior?.map((existing) => existing.id === recordId ? record : existing)
+      : [...(prior ?? []), record]);
+    setDialog(undefined);
+  }
+
+  async function remove(recordId: string) {
+    try {
+      await deleteRecord(zone.id, accessConnection(sessionId, connection.id), recordId);
+    } catch (error) {
+      throw new Error(`${connection.email} · ${errorMessage(error)}`);
+    }
+    setRecords((prior) => prior?.filter(({ id }) => id !== recordId));
+    setDialog(undefined);
+  }
+
+  return (
+    <section className="grid gap-5">
+      <Button type="button" variant="link" className="justify-self-start px-0" onClick={back}>Back to domains</Button>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="grid min-w-0 gap-2">
+          <h1 className="text-3xl font-semibold tracking-tight">DNS Records</h1>
+          <p className="wrap-anywhere text-lg font-semibold">{zone.name}</p>
+          <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <div><dt className="text-muted-foreground">Cloudflare account</dt><dd className="wrap-anywhere">{zone.account.name}</dd></div>
+            <div><dt className="text-muted-foreground">Management email</dt><dd className="wrap-anywhere">{connection.email}</dd></div>
+          </dl>
+        </div>
+        <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
+      </div>
+      {readError && (
+        <div className="grid gap-2">
+          <ErrorMessage message={`${connection.email} · ${readError}`} />
+          <Button type="button" variant="outline" className="justify-self-start" onClick={() => {
+            setReadError("");
+            setAttempt((value) => value + 1);
+          }}>Retry</Button>
+        </div>
+      )}
+      {!readError && !records && <p role="status" className="text-sm text-muted-foreground">Loading DNS records…</p>}
+      {records && (
+        <div role="region" aria-label="DNS Records table" tabIndex={0}
+          className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <table aria-label={`DNS records for ${zone.name}`} className="w-full text-left text-sm">
+            <thead className="bg-muted">
+              <tr>
+                {["Type", "Name", "Value", "TTL", "Priority", "Proxy status", "Actions"].map((heading) => (
+                  <th key={heading} scope="col" className="px-4 py-3 whitespace-nowrap">{heading}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {records.map((record) => (
+                <tr key={record.id}>
+                  <th scope="row" className="px-4 py-3 font-medium">{record.type}</th>
+                  <td className="px-4 py-3 font-mono text-xs wrap-anywhere">{record.name}</td>
+                  <td id={`record-value-${record.id}`} className="min-w-40 px-4 py-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{record.content ?? (record.data ? JSON.stringify(record.data) : "–")}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
+                  <td className="px-4 py-3">{record.priority ?? "–"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {supportsProxy(record.type) && record.proxied != null
+                      ? <span className={cn("inline-flex items-center gap-2", record.proxied && "font-medium")}>
+                          <span aria-hidden="true" className={cn("size-2 rounded-full", record.proxied ? "bg-primary" : "bg-control")} />
+                          {record.proxied ? "Proxied" : "DNS only"}
+                        </span>
+                      : "–"}
+                  </td>
+                  <td className="px-2 py-1">
+                    {editable(record) && (
+                      <div className="flex gap-1">
+                        <Button type="button" variant="link" aria-label={`Edit ${record.type} ${record.name}`} aria-describedby={`record-value-${record.id}`}
+                          onClick={() => setDialog({ action: "edit", record })}>Edit</Button>
+                        <Button type="button" variant="ghost" aria-label={`Delete ${record.type} ${record.name}`} aria-describedby={`record-value-${record.id}`}
+                          onClick={() => setDialog({ action: "delete", record })}>Delete</Button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!records.length && <p className="p-4 text-sm text-muted-foreground">No DNS records in this domain.</p>}
+        </div>
+      )}
+      {dialog?.action === "delete" && (
+        <Confirm title="Delete DNS record?" description={`Delete ${dialog.record.type} ${dialog.record.name} in ${zone.name} (${zone.account.name}) using ${connection.email}? Current value is ${dialog.record.content ?? "–"}.`}
+          actionLabel="Delete record" dismiss={() => setDialog(undefined)} confirm={() => remove(dialog.record.id)} />
+      )}
+      {dialog && dialog.action !== "delete" && (
+        <RecordForm zone={zone} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
+          dismiss={() => setDialog(undefined)} save={save} />
+      )}
+    </section>
+  );
+}
+
+function formatTxt(value: string) {
+  // Preserve existing quoted character strings and escape plain text for the DNS API.
+  return /^(?:"(?:[^"\\]|\\.)*"(?:\s+|$))+$/.test(value)
+    ? value
+    : `"${value.replace(/["\\]/g, "\\$&")}"`;
+}
+
+const valueLabel: Record<EditableType, string> = {
+  A: "IPv4 address",
+  AAAA: "IPv6 address",
+  CNAME: "Target hostname",
+  MX: "Mail server",
+  TXT: "Text",
+};
+
+function RecordForm({ zone, email, record, dismiss, save }: {
+  zone: Zone;
+  email: string;
+  record?: EditableRecord;
+  dismiss: () => void;
+  save: (fields: RecordFields, record?: EditableRecord) => Promise<void>;
+}) {
+  const [type, setType] = useState<EditableType>(record?.type ?? "A");
+  const [proxied, setProxied] = useState(record?.proxied ?? false);
+  const { busy, error, run } = useAction();
+  const canProxy = supportsProxy(type) && record?.proxiable !== false;
+
+  return (
+    <Modal title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${zone.account.name} · ${email}`}
+      dismiss={dismiss} busy={busy}>
+      <form className="grid gap-4" onSubmit={(event) => {
+        const data = formData(event);
+        void run(async () => {
+          const name = String(data.get("name")).trim();
+          const content = String(data.get("content"));
+          const fields: RecordFields = {
+            type,
+            name: name === "@" ? zone.name : name,
+            content: type === "TXT" && content ? formatTxt(content) : content.trim(),
+            ttl: canProxy && proxied ? 1 : Number(data.get("ttl")),
+          };
+          if (!fields.name || !fields.content) throw new Error("Enter a name and value.");
+          if (fields.ttl !== 1 && (fields.ttl < 30 || fields.ttl > 86400)) {
+            throw new Error("Enter 1 for Auto TTL or a value from 30 to 86400 seconds. The minimum depends on the zone plan.");
+          }
+          if (type === "MX") fields.priority = Number(data.get("priority"));
+          if (canProxy) fields.proxied = proxied;
+          await save(fields, record);
+        });
+      }}>
+        {record ? <p className="text-sm font-medium">Type · {type}</p> : (
+          <label className="grid gap-1.5 text-sm font-medium">
+            Type
+            <select value={type} className="min-h-11 rounded-lg border border-control bg-background px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              onChange={(event) => {
+                const chosen = editableTypes.find((value) => value === event.target.value);
+                if (chosen) setType(chosen);
+              }}>
+              {editableTypes.map((value) => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+        )}
+        <Field label="Name" name="name" required maxLength={255} placeholder={zone.name} defaultValue={record?.name} />
+        <p className="text-sm text-muted-foreground">Enter the full hostname or @ for the domain itself.</p>
+        <Field key={type} label={valueLabel[type]} name="content" required defaultValue={record?.content} />
+        {type === "MX" && <Field label="Priority" name="priority" type="number" required min={0} max={65535} defaultValue={record?.priority} />}
+        {canProxy && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={proxied} className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              onChange={(event) => setProxied(event.target.checked)} />
+            Proxy through Cloudflare
+          </label>
+        )}
+        {canProxy && proxied
+          ? <p className="text-sm text-muted-foreground">TTL is Auto while this record is proxied.</p>
+          : <Field label="TTL (seconds, 1 for Auto)" name="ttl" type="number" required min={1} max={86400} defaultValue={record?.ttl ?? 1} />}
+        {error && <ErrorMessage message={`${email} · ${error}`} />}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save record"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

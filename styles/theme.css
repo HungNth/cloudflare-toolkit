@@ -12,6 +12,8 @@
   --primary-foreground: #171717;
   --primary-pressed-foreground: #ffffff;
   --muted: #f9f7f6;
+  --muted-foreground: #615b57;
+  --control: #8a817c;
   --border: #f0e3de;
   --destructive: #b92513;
   --link: #ad3000;
@@ -29,6 +31,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-pressed-foreground: var(--primary-pressed-foreground);
   --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-control: var(--control);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-link: var(--link);

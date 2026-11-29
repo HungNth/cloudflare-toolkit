@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "wxt -b chrome",
     "build": "wxt build -b chrome",
+    "test:chrome": "node tests/dashboard.chrome.mjs",
     "typecheck": "tsc --noEmit",
     "postinstall": "wxt prepare"
   },
