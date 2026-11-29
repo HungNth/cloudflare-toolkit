@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -71,10 +71,12 @@ function RecordCell({ field, text, id }: { field: "name" | "value"; text: string
   );
 }
 
-export function Records({ zone, connection, sessionId, back, refresh, refreshing, refreshError }: {
+export function Records({ zone, accountLabel, connection, sessionId, search, back, refresh, refreshing, refreshError }: {
   zone: Zone;
+  accountLabel: string;
   connection: Connection;
   sessionId: string;
+  search: ReactNode;
   back: () => void;
   refresh: () => void;
   refreshing: boolean;
@@ -184,13 +186,16 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
 
   return (
     <section className="grid gap-5">
-      <Button type="button" variant="link" className="justify-self-start px-0" onClick={back}>Back to domains</Button>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Button type="button" variant="link" className="px-0" onClick={back}>Back to domains</Button>
+        <div className="w-full sm:w-80">{search}</div>
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid min-w-0 gap-2">
           <h1 ref={title} tabIndex={-1} className="text-3xl font-semibold tracking-tight">DNS Records</h1>
           <p className="wrap-anywhere text-lg font-semibold">{zone.name}</p>
           <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <div><dt className="text-muted-foreground">Cloudflare account</dt><dd className="wrap-anywhere">{zone.account.name}</dd></div>
+            <div><dt className="text-muted-foreground">Cloudflare account</dt><dd className="wrap-anywhere">{accountLabel}</dd></div>
             <div><dt className="text-muted-foreground">Management email</dt><dd className="wrap-anywhere">{connection.email}</dd></div>
           </dl>
         </div>
@@ -287,7 +292,7 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
         </div>
       )}
       {dialog?.action === "bulk-edit" && (
-        <BulkProxyDialog zone={zone} email={connection.email} selectedCount={selectedRecords.length}
+        <BulkProxyDialog zone={zone} accountLabel={accountLabel} email={connection.email} selectedCount={selectedRecords.length}
           eligible={eligibleRecords} dismiss={() => setDialog(undefined)}
           onApply={(patches) => patchRecordsBatch(zone.id, accessConnection(sessionId, connection.id), patches)}
           onComplete={(updated) => {
@@ -303,7 +308,7 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
           onReload={reloadRecords} />
       )}
       {dialog?.action === "bulk-delete" && (
-        <BulkDeleteDialog zone={zone} email={connection.email} selectedCount={selectedRecords.length}
+        <BulkDeleteDialog zone={zone} accountLabel={accountLabel} email={connection.email} selectedCount={selectedRecords.length}
           dismiss={() => setDialog(undefined)}
           onConfirm={() => deleteRecordsBatch(
             zone.id,
@@ -321,11 +326,11 @@ export function Records({ zone, connection, sessionId, back, refresh, refreshing
           onReload={reloadRecords} />
       )}
       {dialog?.action === "delete" && (
-        <Confirm title="Delete DNS record?" description={`Delete ${dialog.record.type} ${dialog.record.name} in ${zone.name} (${zone.account.name}) using ${connection.email}? Current value is ${dialog.record.content ?? "–"}.`}
+        <Confirm title="Delete DNS record?" description={`Delete ${dialog.record.type} ${dialog.record.name} in ${zone.name} (${accountLabel}) using ${connection.email}? Current value is ${dialog.record.content ?? "–"}.`}
           actionLabel="Delete record" dismiss={() => setDialog(undefined)} confirm={() => remove(dialog.record.id)} />
       )}
       {dialog && (dialog.action === "add" || dialog.action === "edit") && (
-        <RecordForm zone={zone} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
+        <RecordForm zone={zone} accountLabel={accountLabel} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
           dismiss={() => setDialog(undefined)} save={save} />
       )}
     </section>
@@ -347,8 +352,9 @@ const valueLabel: Record<EditableType, string> = {
   TXT: "Text",
 };
 
-function RecordForm({ zone, email, record, dismiss, save }: {
+function RecordForm({ zone, accountLabel, email, record, dismiss, save }: {
   zone: Zone;
+  accountLabel: string;
   email: string;
   record?: EditableRecord;
   dismiss: () => void;
@@ -360,8 +366,8 @@ function RecordForm({ zone, email, record, dismiss, save }: {
   const canProxy = supportsProxy(type) && record?.proxiable !== false;
 
   return (
-    <Modal title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${zone.account.name} · ${email}`}
-      dismiss={dismiss} busy={busy}>
+    <Modal title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${accountLabel} · ${email}`}
+      dismiss={dismiss} busy={busy} disablePointerDismissal>
       <form className="grid gap-4" onSubmit={(event) => {
         const data = formData(event);
         void run(async () => {

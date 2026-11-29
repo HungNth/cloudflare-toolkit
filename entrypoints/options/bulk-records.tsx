@@ -74,8 +74,9 @@ function useBatchAction(onUnconfirmed: () => void) {
   return { busy, error, unconfirmed, submit };
 }
 
-export function BulkProxyDialog({ zone, email, selectedCount, eligible, dismiss, onApply, onComplete, onUnconfirmed, onReload }: {
+export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, eligible, dismiss, onApply, onComplete, onUnconfirmed, onReload }: {
   zone: Zone;
+  accountLabel: string;
   email: string;
   selectedCount: number;
   eligible: DnsRecord[];
@@ -91,8 +92,8 @@ export function BulkProxyDialog({ zone, email, selectedCount, eligible, dismiss,
   const ineligibleCount = selectedCount - eligible.length;
 
   return (
-    <Modal title="Edit Proxy status" description={`${zone.name} · ${zone.account.name} · ${email}`}
-      dismiss={dismiss} busy={busy}>
+    <Modal title="Edit Proxy status" description={`${zone.name} · ${accountLabel} · ${email}`}
+      dismiss={dismiss} busy={busy} disablePointerDismissal>
       <form className="grid gap-4" onSubmit={(event) => {
         event.preventDefault();
         if (status === "mixed" || busy || unconfirmed) return;
@@ -131,8 +132,9 @@ export function BulkProxyDialog({ zone, email, selectedCount, eligible, dismiss,
   );
 }
 
-export function BulkDeleteDialog({ zone, email, selectedCount, dismiss, onConfirm, onComplete, onUnconfirmed, onReload }: {
+export function BulkDeleteDialog({ zone, accountLabel, email, selectedCount, dismiss, onConfirm, onComplete, onUnconfirmed, onReload }: {
   zone: Zone;
+  accountLabel: string;
   email: string;
   selectedCount: number;
   dismiss: () => void;
@@ -147,7 +149,7 @@ export function BulkDeleteDialog({ zone, email, selectedCount, dismiss, onConfir
 
   return (
     <AlertModal title={`Delete ${recordCountLabel(selectedCount)}?`}
-      description={`Delete ${recordCountLabel(selectedCount, "DNS record")} in ${zone.name} (${zone.account.name}) using ${email}? This cannot be undone.`}
+      description={`Delete ${recordCountLabel(selectedCount, "DNS record")} in ${zone.name} (${accountLabel}) using ${email}? This cannot be undone.`}
       dismiss={dismiss} busy={busy} initialFocus={cancel}>
       <form className="grid gap-4" onSubmit={(event) => {
         event.preventDefault();

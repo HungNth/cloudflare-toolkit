@@ -110,10 +110,20 @@ const zoneDenied = {
   id: "zone-denied", name: "denied.test", account: zoneA.account, status: "pending", type: "partial",
   name_servers: ["not-for-delegation.test"],
 };
+const acmeCollisionAccount = { id: `${"c".repeat(28)}aaaa`, name: "Acme" };
+const cedarAccount = { id: "d".repeat(32), name: "Cedar" };
+const zoneAcmeCollision = { id: "zone-acme-2", name: "example.test", account: acmeCollisionAccount };
+const zonePrefix = { id: "zone-prefix", name: "example.test.org", account: acmeCollisionAccount };
+const zoneSubstring = { id: "zone-substring", name: "sub.example.test", account: cedarAccount };
+const zoneAardvark = { id: "zone-aardvark", name: "aardvark.test", account: cedarAccount };
 const discoveredZone = { id: "zone-discovered", name: "discovered.test", account: zoneA.account };
 let discoverMore = false;
 const firstToken = "toolkit-test-first-token";
 const secondToken = "toolkit-test-second-token";
+const catalogTokenZ = "toolkit-test-catalog-z";
+const catalogEmailZ = "zeta@example.test";
+const catalogTokenA = "toolkit-test-catalog-a";
+const catalogEmailA = "alpha@example.test";
 const bureauToken = "toolkit-test-bureau-account-token";
 const bureauEmail = "bureau@example.test";
 const emptyToken = "toolkit-test-empty-account-token";
@@ -140,6 +150,10 @@ const srv = { id: "srv", type: "SRV", name: "_sip._tcp.example.test", data: { pr
 const zoneRecords = new Map([
   [zoneA.id, [original, similar, caa]],
   [zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]],
+  [zoneAcmeCollision.id, [{ ...original, id: "acme2-a", content: "198.51.100.11" }]],
+  [zonePrefix.id, [{ ...original, id: "prefix-a", content: "198.51.100.12" }]],
+  [zoneSubstring.id, [{ ...original, id: "sub-a", content: "198.51.100.13" }]],
+  [zoneAardvark.id, [{ ...original, id: "aardvark-a", content: "198.51.100.14" }]],
   [zoneEmpty.id, []],
 ]);
 
@@ -172,21 +186,31 @@ function cloudflare(request) {
     const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
       : token === bureauToken ? [[zoneB, ...onboardedZones.filter(({account}) => account.id === zoneB.account.id)]]
       : token === emptyToken ? [onboardedZones.filter(({account}) => account.id === emptyAccount.id)]
+      : token === catalogTokenZ ? [[zoneAardvark, zonePrefix]]
+      : token === catalogTokenA ? [[zoneAcmeCollision, zonePrefix, zoneSubstring]]
       : token === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]])
       : token === replacementToken ? [[zoneA]]
       : [];
     return { result: pages[page - 1] ?? [], total: pages.length };
   }
 
+  const knownTokens = [firstToken, secondToken, replacementToken, bureauToken, emptyToken, catalogTokenZ, catalogTokenA];
+  function zoneForbidden(zoneId) {
+    if (!knownTokens.includes(token)) return true;
+    if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return true;
+    if (token === emptyToken && !onboardedZones.some(({ id, account }) => id === zoneId && account.id === emptyAccount.id)) return true;
+    if (token === catalogTokenZ && ![zoneAardvark.id, zonePrefix.id].includes(zoneId)) return true;
+    if (token === catalogTokenA && ![zoneAcmeCollision.id, zonePrefix.id, zoneSubstring.id].includes(zoneId)) return true;
+    if ([secondToken, replacementToken].includes(token) && zoneId !== zoneA.id) return true;
+    return zoneId === zoneDenied.id;
+  }
+
   const batchMatch = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records\/batch$/);
   if (batchMatch) {
     assert.equal(method, "POST");
     const [, zoneId] = batchMatch;
-    assert([firstToken, secondToken, replacementToken, bureauToken, emptyToken].includes(token));
-    if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return { status: 403 };
-    if (token === emptyToken && !onboardedZones.some(({ id, account }) => id === zoneId && account.id === emptyAccount.id)) return { status: 403 };
-    if ([secondToken, replacementToken].includes(token) && zoneId !== zoneA.id) return { status: 403 };
-    if (zoneId === zoneDenied.id || token === firstToken) return { status: 403 };
+    assert(knownTokens.includes(token));
+    if (zoneForbidden(zoneId) || token === firstToken) return { status: 403 };
     const records = zoneRecords.get(zoneId);
     assert(records, zoneId);
     const failure = batchFailure;
@@ -214,11 +238,8 @@ function cloudflare(request) {
   const match = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
   assert(match, pathname);
   const [, zoneId, recordId] = match;
-  assert([firstToken, secondToken, replacementToken, bureauToken, emptyToken].includes(token));
-  if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return { status: 403 };
-  if (token === emptyToken && !onboardedZones.some(({ id, account }) => id === zoneId && account.id === emptyAccount.id)) return { status: 403 };
-  if ([secondToken, replacementToken].includes(token) && zoneId !== zoneA.id) return { status: 403 };
-  if (zoneId === zoneDenied.id) return { status: 403 };
+  assert(knownTokens.includes(token));
+  if (zoneForbidden(zoneId)) return { status: 403 };
   const records = zoneRecords.get(zoneId);
   assert(records, zoneId);
   if (method === "GET") return { result: records.slice((page - 1) * 2, page * 2), total: Math.ceil(records.length / 2) };
@@ -269,6 +290,12 @@ function buttons(label, scope) {
     !button.disabled && (button.getAttribute("aria-label") ?? button.textContent.trim()) === ${JSON.stringify(label)})`;
 }
 
+async function mouseClickPoint(tab, point) {
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point }, tab.id);
+  }
+}
+
 async function click(tab, label, scope, index = 0) {
   const point = await eventually(label, () => evaluate(tab.id, `(() => {
     const node = ${buttons(label, scope)}[${index}];
@@ -277,9 +304,7 @@ async function click(tab, label, scope, index = 0) {
     const box = node.getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`));
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point }, tab.id);
-  }
+  await mouseClickPoint(tab, point);
 }
 
 async function fill(tab, name, value) {
@@ -822,6 +847,273 @@ async function exerciseBulkDelete(tab) {
   console.log("Bulk delete covers mixed types, typed DELETE confirmation, cancel, rejections, reload recovery, and exact batch deletes");
 }
 
+async function domainRows(tab) {
+  return evaluate(tab.id, `[...document.querySelectorAll("table tbody tr")].map(row => ({
+    name: row.cells[0].textContent.trim(),
+    account: row.cells[1].textContent.trim(),
+    emails: [...row.cells[2].querySelectorAll("div")].map(node => node.textContent.trim()),
+  }))`);
+}
+
+async function exerciseDomainSort(tab, url) {
+  await click(tab, "Back to domains");
+  await connect(tab, catalogEmailZ, catalogTokenZ);
+  await see(tab, catalogEmailZ, "table");
+  await connect(tab, catalogEmailA, catalogTokenA);
+  await see(tab, catalogEmailA, "table");
+
+  const initialSort = await evaluate(tab.id, `(() => {
+    const select = document.querySelector('select[name="sort"]');
+    return select ? { value: select.value, options: [...select.options].map(option => option.textContent.trim()) } : null;
+  })()`);
+  assert.deepEqual(initialSort, { value: "name", options: ["Domain A–Z", "Cloudflare account", "Management email"] });
+
+  assert.deepEqual(await domainRows(tab), [
+    { name: "aardvark.test", account: "Cedar", emails: [catalogEmailZ] },
+    { name: "denied.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "empty.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "example.test", account: "Acme · …aaaaa", emails: [firstEmail, secondEmail] },
+    { name: "example.test", account: "Acme · …caaaa", emails: [catalogEmailA] },
+    { name: "example.test", account: "Bureau", emails: [firstEmail] },
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+    { name: "sub.example.test", account: "Cedar", emails: [catalogEmailA] },
+  ]);
+
+  await selectOption(tab, "sort", "account");
+  assert.deepEqual(await domainRows(tab), [
+    { name: "denied.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "empty.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "example.test", account: "Acme · …aaaaa", emails: [firstEmail, secondEmail] },
+    { name: "example.test", account: "Acme · …caaaa", emails: [catalogEmailA] },
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+    { name: "example.test", account: "Bureau", emails: [firstEmail] },
+    { name: "aardvark.test", account: "Cedar", emails: [catalogEmailZ] },
+    { name: "sub.example.test", account: "Cedar", emails: [catalogEmailA] },
+  ]);
+
+  await selectOption(tab, "sort", "email");
+  const emailOrder = [
+    { name: "example.test", account: "Acme · …caaaa", emails: [catalogEmailA] },
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+    { name: "sub.example.test", account: "Cedar", emails: [catalogEmailA] },
+    { name: "denied.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "empty.test", account: "Acme · …aaaaa", emails: [firstEmail] },
+    { name: "example.test", account: "Acme · …aaaaa", emails: [firstEmail, secondEmail] },
+    { name: "example.test", account: "Bureau", emails: [firstEmail] },
+    { name: "aardvark.test", account: "Cedar", emails: [catalogEmailZ] },
+  ];
+  assert.deepEqual(await domainRows(tab), emailOrder);
+
+  await send("Target.closeTarget", { targetId: tab.targetId });
+  tab = await openDashboard(url);
+  await see(tab, catalogEmailZ, "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\').value'), "email");
+  assert.deepEqual(await domainRows(tab), emailOrder);
+  console.log("Domains sort supports Domain A–Z, Cloudflare account, Management email, and persists across reopen");
+  return tab;
+}
+
+async function exerciseDomainFilters(tab, url) {
+  const initialFilters = await evaluate(tab.id, `(() => {
+    const account = document.querySelector('select[name="accountFilter"]');
+    const email = document.querySelector('select[name="emailFilter"]');
+    return account && email ? {
+      accountValue: account.value,
+      accountOptions: [...account.options].map(option => ({ value: option.value, text: option.textContent.trim() })),
+      emailValue: email.value,
+      emailFirstOption: email.options[0]?.textContent.trim(),
+    } : null;
+  })()`);
+  assert(initialFilters, "Expected accountFilter and emailFilter selects");
+  assert.equal(initialFilters.accountValue, "");
+  assert.equal(initialFilters.emailValue, "");
+  assert.equal(initialFilters.accountOptions[0].text, "All accounts");
+  assert.equal(initialFilters.emailFirstOption, "All emails");
+  assert(initialFilters.accountOptions.some(option => option.value === zoneA.account.id && option.text === "Acme · …aaaaa"));
+  assert(initialFilters.accountOptions.some(option => option.value === acmeCollisionAccount.id && option.text === "Acme · …caaaa"));
+
+  await selectOption(tab, "accountFilter", acmeCollisionAccount.id);
+  assert.deepEqual(await domainRows(tab), [
+    { name: "example.test", account: "Acme · …caaaa", emails: [catalogEmailA] },
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+  ]);
+
+  await selectOption(tab, "emailFilter", catalogEmailZ);
+  assert.deepEqual(await domainRows(tab), [
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+  ]);
+
+  const readsBeforeOpen = requests.length;
+  await click(tab, "example.test.org");
+  const chooserOptions = await evaluate(tab.id, '[...document.querySelectorAll(\'[role="dialog"] button\')].map(button => button.textContent.trim())');
+  assert(chooserOptions.includes(catalogEmailZ) && chooserOptions.includes(catalogEmailA));
+  await click(tab, catalogEmailA, '[role="dialog"]');
+  await see(tab, "198.51.100.12", "table");
+  await see(tab, "Acme · …caaaa", "main");
+  assert(requests.slice(readsBeforeOpen).some(({ pathname, token }) =>
+    pathname.endsWith(`/${zonePrefix.id}/dns_records`) && token === catalogTokenA));
+
+  await click(tab, "Back to domains");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="accountFilter"]\').value'), acmeCollisionAccount.id);
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="emailFilter"]\').value'), catalogEmailZ);
+  assert.deepEqual(await domainRows(tab), [
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+  ]);
+
+  await selectOption(tab, "accountFilter", "");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="emailFilter"]\').value'), catalogEmailZ);
+  assert.deepEqual(await domainRows(tab), [
+    { name: "example.test.org", account: "Acme · …caaaa", emails: [catalogEmailZ, catalogEmailA] },
+    { name: "aardvark.test", account: "Cedar", emails: [catalogEmailZ] },
+  ]);
+
+  await selectOption(tab, "accountFilter", acmeCollisionAccount.id);
+  assert.equal((await domainRows(tab)).length, 1);
+  await click(tab, "Clear filters");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="accountFilter"]\').value'), "");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="emailFilter"]\').value'), "");
+  assert.equal((await domainRows(tab)).length, 8);
+
+  await selectOption(tab, "accountFilter", cedarAccount.id);
+  await selectOption(tab, "emailFilter", catalogEmailA);
+  assert.deepEqual(await domainRows(tab), [
+    { name: "sub.example.test", account: "Cedar", emails: [catalogEmailA] },
+  ]);
+
+  await send("Target.closeTarget", { targetId: tab.targetId });
+  tab = await openDashboard(url);
+  await see(tab, catalogEmailZ, "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="accountFilter"]\').value'), "");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="emailFilter"]\').value'), "");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\').value'), "email");
+  assert.equal((await domainRows(tab)).length, 8);
+  const storedKeys = Object.keys(await evaluate(tab.id, "chrome.storage.local.get(null)"));
+  assert.deepEqual(storedKeys.sort(), ["toolkitDomainSort", "toolkitVault"]);
+  console.log("Domains filters narrow by account/email, preserve across DNS navigation, reset on reopen, and keep full connection choices");
+  return tab;
+}
+
+async function searchOptions(tab) {
+  return evaluate(tab.id, `[...document.querySelectorAll('[role="listbox"] [role="option"]')].map(node => ({
+    text: node.textContent.trim(),
+    highlighted: node.hasAttribute("data-highlighted") || node.getAttribute("aria-selected") === "true",
+  }))`);
+}
+
+async function clickElement(tab, selector, index = 0) {
+  const point = await eventually(selector, () => evaluate(tab.id, `(() => {
+    const node = document.querySelectorAll(${JSON.stringify(selector)})[${index}];
+    if (!node) return null;
+    node.scrollIntoView({ block: "center", inline: "center" });
+    const box = node.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`));
+  await mouseClickPoint(tab, point);
+}
+
+async function exerciseDomainSearch(tab) {
+  await selectOption(tab, "accountFilter", cedarAccount.id);
+  assert.equal((await domainRows(tab)).length, 2);
+
+  await fill(tab, "domainSearch", "  EXAMPLE.TEST  ");
+  await eventually("search results rendered", async () => (await searchOptions(tab)).length === 5);
+  const ranked = await searchOptions(tab);
+  assert(ranked[0].text.includes("example.test") && ranked[0].text.includes("Acme · …aaaaa") && ranked[0].text.includes(firstEmail) && ranked[0].text.includes(secondEmail));
+  assert(ranked[1].text.includes("example.test") && ranked[1].text.includes("Acme · …caaaa") && ranked[1].text.includes(catalogEmailA));
+  assert(ranked[2].text.includes("example.test") && ranked[2].text.includes("Bureau") && ranked[2].text.includes(firstEmail));
+  assert(ranked[3].text.includes("example.test.org") && ranked[3].text.includes("Acme · …caaaa") && ranked[3].text.includes(catalogEmailZ) && ranked[3].text.includes(catalogEmailA));
+  assert(ranked[4].text.includes("sub.example.test") && ranked[4].text.includes("Cedar") && ranked[4].text.includes(catalogEmailA));
+
+  await pressKey(tab.id, "Escape", 27);
+  await eventually("search list dismissed by Escape", () => evaluate(tab.id, '!document.querySelector(\'[role="listbox"]\')'));
+
+  await evaluate(tab.id, `(() => {
+    const input = document.querySelector('input[name="domainSearch"]');
+    input.focus();
+    input.select();
+  })()`);
+  await pressKey(tab.id, "Backspace", 8);
+  await fill(tab, "domainSearch", "  EXAMPLE.TEST  ");
+  await eventually("search results reopened", async () => (await searchOptions(tab)).length === 5);
+
+  await pressKey(tab.id, "ArrowDown", 40);
+  await eventually("second option highlighted", async () => (await searchOptions(tab))[1]?.highlighted);
+  await pressKey(tab.id, "ArrowDown", 40);
+  await eventually("third option highlighted", async () => (await searchOptions(tab))[2]?.highlighted);
+  await pressKey(tab.id, "ArrowUp", 38);
+  await eventually("second option re-highlighted", async () => (await searchOptions(tab))[1]?.highlighted);
+
+  const readsBeforeKeyboardOpen = requests.length;
+  await pressKey(tab.id, "Enter", 13);
+  await see(tab, "198.51.100.11", "table");
+  await see(tab, "Acme · …caaaa", "main");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="domainSearch"]\').value'), "");
+  assert(requests.slice(readsBeforeKeyboardOpen).some(({ pathname, token }) =>
+    pathname.endsWith(`/${zoneAcmeCollision.id}/dns_records`) && token === catalogTokenA));
+
+  await setRowSelected(tab, "Select A www.example.test", true);
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+  await click(tab, "Add record");
+  await see(tab, "Add DNS record", '[role="dialog"]');
+  await eventually("focus in Add record dialog", () => evaluate(tab.id, 'document.querySelector(\'[role="dialog"]\')?.contains(document.activeElement)'));
+  const searchBox = await evaluate(tab.id, `(() => {
+    const box = document.querySelector('input[name="domainSearch"]').getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`);
+  for (let step = 0; step < 3; step++) {
+    await pressKey(tab.id, "Tab", 9);
+    assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"]\').contains(document.activeElement)'), true);
+  }
+  await mouseClickPoint(tab, searchBox);
+  assert.equal(await evaluate(tab.id, 'Boolean(document.querySelector(\'[role="dialog"]\'))'), true);
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"]\').contains(document.activeElement)'), true);
+  await pressKey(tab.id, "Escape", 27);
+  await eventually("Add record dialog closed", () => evaluate(tab.id, '!document.querySelector(\'[role="dialog"]\')'));
+
+  await click(tab, "Delete A www.example.test");
+  await see(tab, "Delete DNS record?", '[role="alertdialog"]');
+  await eventually("focus in Delete record dialog", () => evaluate(tab.id, 'document.querySelector(\'[role="alertdialog"]\')?.contains(document.activeElement)'));
+  await pressKey(tab.id, "Tab", 9);
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="alertdialog"]\').contains(document.activeElement)'), true);
+  await mouseClickPoint(tab, searchBox);
+  assert.equal(await evaluate(tab.id, 'Boolean(document.querySelector(\'[role="alertdialog"]\'))'), true);
+  await click(tab, "Cancel", '[role="alertdialog"]');
+  await eventually("Delete record dialog closed", () => evaluate(tab.id, '!document.querySelector(\'[role="alertdialog"]\')'));
+
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+  const readsBeforeMouseSwitch = requests.length;
+  await fill(tab, "domainSearch", "example.test.org");
+  await eventually("prefix result visible", async () => (await searchOptions(tab)).length === 1);
+  await clickElement(tab, '[role="listbox"] [role="option"]');
+  await see(tab, "Choose a connection", '[role="dialog"]');
+  const switchChoices = await evaluate(tab.id, '[...document.querySelectorAll(\'[role="dialog"] button\')].map(button => button.textContent.trim())');
+  assert(switchChoices.includes(catalogEmailZ) && switchChoices.includes(catalogEmailA));
+  await click(tab, catalogEmailZ, '[role="dialog"]');
+  await see(tab, "198.51.100.12", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="domainSearch"]\').value'), "");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
+  assert(requests.slice(readsBeforeMouseSwitch).some(({ pathname, token }) =>
+    pathname.endsWith(`/${zonePrefix.id}/dns_records`) && token === catalogTokenZ));
+
+  const readsBeforeDirectSwitch = requests.length;
+  await fill(tab, "domainSearch", "aardvark");
+  await eventually("aardvark result visible", async () => (await searchOptions(tab)).length === 1);
+  await clickElement(tab, '[role="listbox"] [role="option"]');
+  await see(tab, "198.51.100.14", "table");
+  assert.equal(await evaluate(tab.id, 'Boolean(document.querySelector(\'[role="dialog"]\'))'), false);
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="domainSearch"]\').value'), "");
+  assert(requests.slice(readsBeforeDirectSwitch).some(({ pathname, token }) =>
+    pathname.endsWith(`/${zoneAardvark.id}/dns_records`) && token === catalogTokenZ));
+
+  await click(tab, "Back to domains");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="accountFilter"]\').value'), cedarAccount.id);
+  await click(tab, "Clear filters");
+  await selectOption(tab, "sort", "name");
+  console.log("Search domains spans filtered catalog, ranks exact/prefix/substring, supports keyboard/mouse and clears query and record selection");
+}
+
 async function exerciseDomainCreation(tab, url) {
   await click(tab, "Back to domains");
   await connect(tab, bureauEmail, bureauToken, { account: true });
@@ -1002,6 +1294,15 @@ async function exerciseDashboard(output, url) {
   await exerciseBulkProxy(first);
   await exerciseBulkDelete(first);
   zoneRecords.set(zoneA.id, [original, similar, caa]);
+  first = await exerciseDomainSort(first, url);
+  first = await exerciseDomainFilters(first, url);
+  await exerciseDomainSearch(first);
+  await click(first, "Connections");
+  await removeConnectionRow(first, catalogEmailZ);
+  await removeConnectionRow(first, catalogEmailA);
+  await click(first, "Domains");
+  await selectOption(first, "sort", "name");
+  await see(first, "example.test", "table");
   await click(first, "Connections");
   await see(first, "User API Token");
   await see(first, "Account API Token");
@@ -1109,7 +1410,9 @@ async function exerciseDashboard(output, url) {
   await click(restarted, "Forgot password?");
   await click(restarted, "Clear vault", '[role="alertdialog"]');
   await see(restarted, "Set up your vault", "h1");
-  assert.deepEqual(await evaluate(restarted.id, "chrome.storage.local.get(null)"), {});
+  const afterReset = await evaluate(restarted.id, "chrome.storage.local.get(null)");
+  assert.equal(afterReset.toolkitVault, undefined);
+  assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort"), []);
   console.log("overlap, replacement, local removal, encrypted storage, shared lock, password rejection, Chrome restart and vault reset");
 }
 
