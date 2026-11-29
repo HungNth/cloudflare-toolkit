@@ -4,9 +4,10 @@ interface Credential {
   id: string;
   email: string;
   token: string;
+  accountToken?: boolean;
 }
 
-export type Connection = Pick<Credential, "id" | "email">;
+export type Connection = Pick<Credential, "id" | "email" | "accountToken">;
 
 interface EncryptedVault {
   salt: string;
@@ -89,7 +90,7 @@ export function readVault(): Promise<VaultState> {
     return {
       status: "unlocked",
       sessionId: unlock.id,
-      connections: credentials.map(({ id, email }) => ({ id, email })),
+      connections: credentials.map(({ id, email, accountToken }) => ({ id, email, accountToken })),
     };
   });
 }
@@ -137,13 +138,13 @@ export function resetVault() {
   });
 }
 
-export function storeConnection(sessionId: string, email: string, token: string, replaceId?: string) {
+export function storeConnection(sessionId: string, credential: Omit<Credential, "id">, replaceId?: string) {
   return exclusive(async () => {
     const { vault, unlock, credentials } = await requireVault(sessionId);
     if (replaceId && !credentials.some(({ id }) => id === replaceId)) {
       throw new Error("This connection changed in another tab.");
     }
-    const next = { id: crypto.randomUUID(), email, token };
+    const next = { ...credential, id: crypto.randomUUID() };
     await save(vault.salt, unlock.key, replaceId
       ? credentials.map((credential) => credential.id === replaceId ? next : credential)
       : [...credentials, next]);

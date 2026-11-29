@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { deleteRecord, editableTypes, listRecords, saveRecord, type DnsRecord, type EditableType, type RecordFields, type Zone } from "@/lib/cloudflare";
 import { accessConnection, type Connection } from "@/lib/vault";
 
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, useAction } from "./controls";
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { DomainSetup } from "./domain-onboarding";
 
 type EditableRecord = DnsRecord & { type: EditableType };
 type RecordDialog =
@@ -20,16 +21,22 @@ function supportsProxy(type: string) {
   return type === "A" || type === "AAAA" || type === "CNAME";
 }
 
-export function Records({ zone, connection, sessionId, back }: {
+export function Records({ zone, connection, sessionId, back, refresh, refreshing, refreshError }: {
   zone: Zone;
   connection: Connection;
   sessionId: string;
   back: () => void;
+  refresh: () => void;
+  refreshing: boolean;
+  refreshError?: string;
 }) {
   const [records, setRecords] = useState<DnsRecord[]>();
   const [readError, setReadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [dialog, setDialog] = useState<RecordDialog>();
+  const title = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => { title.current?.focus(); }, []);
 
   useEffect(() => {
     let current = true;
@@ -71,7 +78,7 @@ export function Records({ zone, connection, sessionId, back }: {
       <Button type="button" variant="link" className="justify-self-start px-0" onClick={back}>Back to domains</Button>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid min-w-0 gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight">DNS Records</h1>
+          <h1 ref={title} tabIndex={-1} className="text-3xl font-semibold tracking-tight">DNS Records</h1>
           <p className="wrap-anywhere text-lg font-semibold">{zone.name}</p>
           <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <div><dt className="text-muted-foreground">Cloudflare account</dt><dd className="wrap-anywhere">{zone.account.name}</dd></div>
@@ -80,6 +87,7 @@ export function Records({ zone, connection, sessionId, back }: {
         </div>
         <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
       </div>
+      <DomainSetup zone={zone} refresh={refresh} refreshing={refreshing} refreshError={refreshError} />
       {readError && (
         <div className="grid gap-2">
           <ErrorMessage message={`${connection.email} · ${readError}`} />
@@ -197,16 +205,12 @@ function RecordForm({ zone, email, record, dismiss, save }: {
         });
       }}>
         {record ? <p className="text-sm font-medium">Type · {type}</p> : (
-          <label className="grid gap-1.5 text-sm font-medium">
-            Type
-            <select value={type} className="min-h-11 rounded-lg border border-control bg-background px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              onChange={(event) => {
-                const chosen = editableTypes.find((value) => value === event.target.value);
-                if (chosen) setType(chosen);
-              }}>
-              {editableTypes.map((value) => <option key={value}>{value}</option>)}
-            </select>
-          </label>
+          <SelectField label="Type" value={type} onChange={(event) => {
+            const chosen = editableTypes.find((value) => value === event.target.value);
+            if (chosen) setType(chosen);
+          }}>
+            {editableTypes.map((value) => <option key={value}>{value}</option>)}
+          </SelectField>
         )}
         <Field label="Name" name="name" required maxLength={255} placeholder={zone.name} defaultValue={record?.name} />
         <p className="text-sm text-muted-foreground">Enter the full hostname or @ for the domain itself.</p>

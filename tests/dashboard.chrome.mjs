@@ -103,12 +103,26 @@ async function pressKey(session, key, windowsVirtualKeyCode) {
   if (key !== 'Enter') await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode }, session);
 }
 
-const zoneA = { id: "zone-a", name: "example.test", account: { id: "a", name: "Acme" } };
-const zoneB = { id: "zone-b", name: "example.test", account: { id: "b", name: "Bureau" } };
+const zoneA = { id: "zone-a", name: "example.test", account: { id: "a".repeat(32), name: "Acme" } };
+const zoneB = { id: "zone-b", name: "example.test", account: { id: "b".repeat(32), name: "Bureau" } };
 const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account };
-const zoneDenied = { id: "zone-denied", name: "denied.test", account: zoneA.account };
+const zoneDenied = {
+  id: "zone-denied", name: "denied.test", account: zoneA.account, status: "pending", type: "partial",
+  name_servers: ["not-for-delegation.test"],
+};
+const discoveredZone = { id: "zone-discovered", name: "discovered.test", account: zoneA.account };
+let discoverMore = false;
 const firstToken = "toolkit-test-first-token";
 const secondToken = "toolkit-test-second-token";
+const bureauToken = "toolkit-test-bureau-account-token";
+const bureauEmail = "bureau@example.test";
+const emptyToken = "toolkit-test-empty-account-token";
+const emptyEmail = "empty-account@example.test";
+const emptyAccount = { id: "e".repeat(32), name: "Empty Cloudflare account" };
+const unavailableToken = "toolkit-test-unavailable-account-token";
+const unavailableEmail = "unavailable-account@example.test";
+const nameservers = ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"];
+const onboardedZones = [];
 const replacementToken = "toolkit-test-replacement-token";
 const firstEmail = "first@example.test";
 const secondEmail = "second@example.test";
@@ -132,18 +146,39 @@ function cloudflare(request) {
   const page = Number(searchParams.get("page") ?? 1);
   const body = request.postData ? JSON.parse(request.postData) : undefined;
   requests.push({ method, pathname, token, body, page });
-  if (denied.has(token)) return { status: 401 };
+  if (denied.has(token) || token === unavailableToken) return { status: 401 };
+  if (pathname.endsWith("/tokens/verify")) {
+    const account = token === bureauToken ? zoneB.account : token === emptyToken ? emptyAccount : null;
+    return account && pathname === `/client/v4/accounts/${account.id}/tokens/verify`
+      ? { result: { id: "account-token-id", status: "active" } }
+      : { status: 403 };
+  }
   if (pathname === "/client/v4/zones") {
+    if (method === "POST") {
+      const account = token === bureauToken ? zoneB.account : token === emptyToken ? emptyAccount : null;
+      if (!account || body.account.id !== account.id) return { status: 403 };
+      if (body.name === "refused.test") return { status: 403 };
+      if (body.name === "duplicate.test") return { status: 200, code: 1061 };
+      const zone = { account, id: `zone-${body.name}`, name: body.name, status: "pending", type: "full", name_servers: nameservers };
+      onboardedZones.push(zone);
+      zoneRecords.set(zone.id, []);
+      if (body.name === "uncertain.test") return { networkError: true };
+      return { result: zone };
+    }
     const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
-      : token === secondToken ? [[zoneA]] : token === replacementToken ? [[zoneA]] : [];
+      : token === bureauToken ? [[zoneB, ...onboardedZones.filter(({account}) => account.id === zoneB.account.id)]]
+      : token === emptyToken ? [onboardedZones.filter(({account}) => account.id === emptyAccount.id)]
+      : token === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]]) : token === replacementToken ? [[zoneA]] : [];
     return { result: pages[page - 1] ?? [], total: pages.length };
   }
 
   const match = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
   assert(match, pathname);
   const [, zoneId, recordId] = match;
-  assert([firstToken, secondToken, replacementToken].includes(token));
-  if (token !== firstToken && zoneId !== zoneA.id) return { status: 403 };
+  assert([firstToken, secondToken, replacementToken, bureauToken, emptyToken].includes(token));
+  if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return { status: 403 };
+  if (token === emptyToken && !onboardedZones.some(({ id, account }) => id === zoneId && account.id === emptyAccount.id)) return { status: 403 };
+  if ([secondToken, replacementToken].includes(token) && zoneId !== zoneA.id) return { status: 403 };
   if (zoneId === zoneDenied.id) return { status: 403 };
   const records = zoneRecords.get(zoneId);
   assert(records, zoneId);
@@ -169,12 +204,16 @@ async function openDashboard(url) {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   chrome.events.set(sessionId, async ({ requestId, request }) => {
-    const { status = 200, result, total } = cloudflare(request);
+    const { status = 200, result, total, code, networkError } = cloudflare(request);
+    if (networkError) {
+      await send("Fetch.failRequest", { requestId, errorReason: "TimedOut" }, sessionId);
+      return;
+    }
     if (delayOverlap && request.url.endsWith("/zones?page=1") &&
         Object.values(request.headers).includes(`Bearer ${secondToken}`)) await delay(700);
-    const envelope = status === 200
+    const envelope = status === 200 && code === undefined
       ? { success: true, result, ...(total != null && { result_info: { total_pages: total } }) }
-      : { success: false, errors: [{ code: 10000, message: "This vendor message should stay hidden" }] };
+      : { success: false, errors: [{ code: code ?? 10000, message: "This vendor message should stay hidden" }] };
     await send("Fetch.fulfillRequest", {
       requestId, responseCode: status,
       responseHeaders: [{ name: "Content-Type", value: "application/json" }],
@@ -222,13 +261,29 @@ async function see(tab, contents, selector = "body") {
   ));
 }
 
-async function connect(tab, email, token, replace = false) {
+async function selectOption(tab, name, value) {
+  const selector = JSON.stringify(`select[name="${name}"]`);
+  await eventually(name, () => evaluate(tab.id, `(() => {
+    const select = document.querySelector(${selector});
+    if (!select) return false;
+    const choice = [...select.options].find(option =>
+      option.value === ${JSON.stringify(value)} || option.textContent.includes(${JSON.stringify(value)}));
+    if (!choice) return false;
+    select.value = choice.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`));
+}
+
+async function connect(tab, email, token, { replace = false, account = false } = {}) {
   if (!replace) {
     await click(tab, "Add connection");
     await fill(tab, "email", email);
   }
+  if (account) await selectOption(tab, "tokenType", "account");
   await fill(tab, "token", token);
   await click(tab, replace ? "Replace token" : "Save connection", '[role="dialog"]');
+  await eventually("connection form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
 }
 
 function writes() {
@@ -237,6 +292,8 @@ function writes() {
 
 async function exerciseRecords(tab) {
   await click(tab, zoneDenied.name);
+  await see(tab, "Pending", '[aria-label="Domain setup"]');
+  assert.equal(await evaluate(tab.id, `${buttons("Copy nameservers")}.length`), 0);
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Retry");
   await see(tab, "denied access", '[role="alert"]');
@@ -353,8 +410,122 @@ async function exerciseRecords(tab) {
   console.log("DNS read, pagination, correct account and connection, rejected write and delete, five CRUD types, keyboard cancel and confirm");
 }
 
+async function exerciseDomainCreation(tab, url) {
+  await click(tab, "Back to domains");
+  await connect(tab, bureauEmail, bureauToken, { account: true });
+  await see(tab, bureauEmail, "table");
+  const dialog = '[role="dialog"]';
+  async function submit(name) {
+    await click(tab, "Add domain");
+    await selectOption(tab, "connection", bureauEmail);
+    await see(tab, "Bureau", dialog);
+    await fill(tab, "domain", name);
+    await click(tab, "Create zone", dialog);
+  }
+
+  const writesBefore = writes().length;
+  await submit("www.example.co.uk");
+  await see(tab, "Enter an apex domain", '[role="alert"]');
+  assert.equal(writes().length, writesBefore);
+  await click(tab, "Cancel", dialog);
+  await submit("refused.test");
+  await see(tab, "denied access", '[role="alert"]');
+  await click(tab, "Cancel", dialog);
+  await submit("duplicate.test");
+  await see(tab, "already exists", '[role="alert"]');
+  await click(tab, "Cancel", dialog);
+  await submit("uncertain.test");
+  await see(tab, "Refresh domains before retrying", '[role="alert"]');
+  await click(tab, "Refresh domains", dialog);
+  await see(tab, "uncertain.test", "table");
+  assert.equal(requests.filter(({ method, body }) => method === "POST" && body?.name === "uncertain.test").length, 1);
+
+  await submit("example.co.uk");
+  await see(tab, "example.co.uk", "main");
+  await eventually("focus on new domain heading", () => evaluate(tab.id, 'document.activeElement === document.querySelector("h1")'));
+  await see(tab, "Pending", "main");
+  await see(tab, nameservers[0], "main");
+  assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
+  assert.deepEqual(writes().at(-1), {
+    method: "POST", pathname: "/client/v4/zones", token: bureauToken, page: 1,
+    body: { account: { id: zoneB.account.id }, name: "example.co.uk", type: "full" },
+  });
+  await send("Target.closeTarget", { targetId: tab.targetId });
+  tab = await openDashboard(url);
+  await click(tab, "example.co.uk");
+  const setup = '[aria-label="Domain setup"]';
+  await see(tab, "Pending", setup);
+  await see(tab, nameservers[1], setup);
+  await click(tab, "Copy nameservers", setup);
+  await see(tab, "Nameservers copied.", setup);
+  assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
+  onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
+  await click(tab, "Refresh domains", setup);
+  await see(tab, "Active", setup);
+  const activeIndex = onboardedZones.findIndex(({ name }) => name === "example.co.uk");
+  onboardedZones.splice(activeIndex, 1);
+  await click(tab, "Refresh domains", setup);
+  await see(tab, "This domain is no longer available", '[role="alert"]');
+  const readsBefore = requests.filter(({ pathname }) => pathname.endsWith("/zone-example.co.uk/dns_records")).length;
+  await click(tab, "Refresh domains");
+  await see(tab, "Domains", "h1");
+  await see(tab, bureauEmail, "table");
+  assert.equal(requests.filter(({ pathname }) => pathname.endsWith("/zone-example.co.uk/dns_records")).length, readsBefore);
+  console.log("Reopened pending domain shows nameservers and refreshes to Active or unavailable");
+  await click(tab, "Connections");
+  await click(tab, "Remove", 'li:has(p)', 2);
+  await click(tab, "Remove connection", '[role="alertdialog"]');
+  await eventually("Bureau connection removed", () => evaluate(tab.id, `!document.body.textContent.includes(${JSON.stringify(bureauEmail)})`));
+  await click(tab, "Domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, dialog);
+  await see(tab, "CAA", "table");
+  console.log("Full setup uses the selected account and token, shows nameservers, and handles denied, duplicate and unconfirmed outcomes");
+  return tab;
+}
+
+async function exerciseFirstDomain(tab) {
+  await click(tab, "Back to domains");
+  await connect(tab, emptyEmail, emptyToken, { account: true });
+  await connect(tab, unavailableEmail, unavailableToken, { account: true });
+  await see(tab, unavailableEmail, '[role="alert"]');
+  const dialog = '[role="dialog"]';
+  await click(tab, "Add domain");
+  await selectOption(tab, "connection", emptyEmail);
+  await see(tab, "Account ID", dialog);
+  assert.equal(await evaluate(tab.id, `document.querySelector('select[name="connection"]').textContent.includes(${JSON.stringify(unavailableEmail)})`), false);
+  await fill(tab, "domain", "first-zone.test");
+  const writesBefore = writes().length;
+  await fill(tab, "accountId", "a".repeat(32));
+  await click(tab, "Create zone", dialog);
+  await see(tab, "Check the Account ID and token", '[role="dialog"] [role="alert"]');
+  assert.equal(writes().length, writesBefore);
+  await fill(tab, "accountId", emptyAccount.id);
+  await click(tab, "Create zone", dialog);
+  await see(tab, "first-zone.test", "main");
+  await see(tab, nameservers[1], "main");
+  assert.equal(writes().length, writesBefore + 1);
+  const verifiedAt = requests.findIndex(({ method, pathname, token }) => method === "GET" &&
+    pathname === `/client/v4/accounts/${emptyAccount.id}/tokens/verify` && token === emptyToken);
+  assert(verifiedAt >= 0);
+  assert(requests.slice(verifiedAt + 1).some(({ method, pathname, token, body }) => method === "POST" &&
+    pathname === "/client/v4/zones" && token === emptyToken && body.account.id === emptyAccount.id));
+  await click(tab, "Connections");
+  for (const email of [emptyEmail, unavailableEmail]) {
+    const row = await evaluate(tab.id, `[...document.querySelectorAll('li:has(p)')].findIndex(li => li.textContent.includes(${JSON.stringify(email)}))`);
+    await click(tab, "Remove", 'li:has(p)', row);
+    await click(tab, "Remove connection", '[role="alertdialog"]');
+    await eventually("test connection removed", () => evaluate(tab.id, `!document.body.textContent.includes(${JSON.stringify(email)})`));
+  }
+  await click(tab, "Domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, dialog);
+  await see(tab, "CAA", "table");
+  console.log("Empty account requires verified Account ID, and a failed list stays unavailable");
+}
+
 async function exerciseDashboard(output, url) {
-  const first = await openDashboard(url);
+  let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
@@ -362,13 +533,29 @@ async function exerciseDashboard(output, url) {
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
   delayOverlap = true;
-  await connect(first, secondEmail, secondToken);
+  await connect(first, secondEmail, secondToken, { account: true });
   await see(first, "Loading domains");
   assert.equal(await evaluate(first.id, `${buttons(zoneA.name)}.length`), 0);
   await see(first, secondEmail, "table");
   delayOverlap = false;
   assert.equal(await evaluate(first.id, 'document.querySelectorAll("tbody tr").length'), 4);
   await exerciseRecords(first);
+  await click(first, "Connections");
+  await see(first, "User API Token");
+  await see(first, "Account API Token");
+  discoverMore = true;
+  await click(first, "Refresh domains");
+  await click(first, "Domains");
+  await see(first, discoveredZone.name, "table");
+  await see(first, "Acme", "table");
+  discoverMore = false;
+  await click(first, "Refresh domains");
+  await click(first, zoneA.name);
+  await click(first, secondEmail, '[role="dialog"]');
+  await see(first, "CAA", "table");
+
+  first = await exerciseDomainCreation(first, url);
+  await exerciseFirstDomain(first);
 
   const parallel = await openDashboard(url);
   await see(parallel, secondEmail, "table");
@@ -397,7 +584,7 @@ async function exerciseDashboard(output, url) {
   await click(first, "Connections");
   const readsBeforeReplace = requests.length;
   await click(first, "Replace token");
-  await connect(first, firstEmail, replacementToken, true);
+  await connect(first, firstEmail, replacementToken, { replace: true });
   await eventually("replacement token used", () => requests.slice(readsBeforeReplace).some(({ token }) => token === replacementToken));
   await click(first, "Domains");
   await see(first, firstEmail, "table");

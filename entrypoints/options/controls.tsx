@@ -18,6 +18,15 @@ export function Field({ label, ...props }: ComponentProps<typeof Input> & { labe
   );
 }
 
+export function SelectField({ label, ...props }: ComponentProps<"select"> & { label: string }) {
+  return (
+    <label className="grid gap-1.5 text-sm font-medium">
+      {label}
+      <select {...props} className={controlClass} />
+    </label>
+  );
+}
+
 export function ErrorMessage({ message }: { message: string }) {
   return <p role="alert" className="rounded-lg border border-destructive/25 bg-background p-3 text-sm text-destructive">{message}</p>;
 }

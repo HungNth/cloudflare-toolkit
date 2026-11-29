@@ -21,16 +21,18 @@ Sau khi build lại, bấm **Reload** trên thẻ Cloudflare Toolkit ở `chrome
 
 ## Tạo API Token trên Cloudflare
 
-1. Đăng nhập Cloudflare Dashboard. Vào **My Profile → API Tokens → Create Token** để tạo token cho người dùng. [Mở trang API Tokens](https://dash.cloudflare.com/profile/api-tokens)
-2. Chọn mẫu **Edit zone DNS** và đặt tên cho token, ví dụ `Cloudflare Toolkit`. Mẫu này có sẵn quyền sửa DNS. Thêm quyền đọc zone để Toolkit liệt kê được domain.
+- **User API Token** phù hợp khi chỉ muốn cấp quyền cho từng domain. Tạo tại **My Profile → API Tokens**. [Mở trang API Tokens](https://dash.cloudflare.com/profile/api-tokens)
+- **Account API Token** thuộc một tài khoản Cloudflare. Chọn tài khoản rồi vào **Manage account → Account API tokens**. [Hướng dẫn tạo Account API Token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
+
+1. Bấm **Create Token** và đặt tên, ví dụ `Cloudflare Toolkit`. Nếu dùng mẫu **Edit zone DNS**, kiểm tra quyền đọc zone trong phần tóm tắt. Toolkit dùng các quyền sau:
 
    | Quyền | Dùng để |
    | --- | --- |
    | `Zone → Zone → Read` | Liệt kê domain mà token có quyền truy cập |
    | `Zone → DNS → Edit` | Xem, thêm, sửa và xóa bản ghi DNS. Tài liệu API gọi quyền này là `DNS Write`. |
 
-3. Trong **Zone Resources**, chọn **Include → Specific zone** rồi chọn domain cần quản lý. Thêm các zone khác nếu muốn dùng chung token. Nếu chỉ cần xem bản ghi, chọn `Zone → DNS → Read` cho quyền DNS.
-4. Chọn **Continue to summary**, kiểm tra lại quyền và danh sách zone, rồi bấm **Create Token**. Sao chép token để nhập vào Toolkit.
+2. Chọn **Specific zone** nếu chỉ cần quyền với các domain cụ thể. Chọn **All zones** trong tài khoản cần quản lý nếu muốn quyền bao phủ cả domain thêm sau này. Nếu chỉ cần xem bản ghi, dùng `Zone → DNS → Read`.
+3. Chọn **Continue to summary**, kiểm tra lại quyền và danh sách zone, rồi bấm **Create Token**. Sao chép token để nhập vào Toolkit.
 
 [Hướng dẫn tạo API Token của Cloudflare](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Danh sách quyền API Token](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
 
@@ -40,13 +42,20 @@ Sau khi build lại, bấm **Reload** trên thẻ Cloudflare Toolkit ở `chrome
 ## Thêm kết nối và sửa DNS
 
 1. Lần đầu mở Toolkit, đặt mật khẩu vault dài ít nhất 12 ký tự rồi bấm **Create vault**.
-2. Bấm **Add connection**. Điền **Management email** để nhận ra kết nối khi có nhiều token, nhập token vào **Cloudflare API token**, rồi bấm **Save connection**. Email này là nhãn do bạn nhập.
+2. Bấm **Add connection**. Điền **Management email** để nhận ra kết nối khi có nhiều token, chọn **Token type**, nhập token rồi bấm **Save connection**. Toolkit tự tải domain theo quyền của token. Email là nhãn do bạn nhập.
 3. Trong **Domains**, chọn domain cần sửa. Bảng này hiện tên tài khoản Cloudflare và email quản lý. Nếu nhiều kết nối cùng truy cập được domain, chọn kết nối muốn dùng.
 4. Trong **DNS Records**, bấm **Add record** để thêm, **Edit** để sửa hoặc **Delete** để xóa. Kiểm tra tài khoản, domain và giá trị bản ghi trước khi xác nhận xóa.
 
 Toolkit hiển thị mọi loại bản ghi DNS. Các thao tác thêm, sửa và xóa áp dụng cho `A`, `AAAA`, `CNAME`, `MX` và `TXT`. Trong ô **Name**, nhập tên đầy đủ hoặc dùng `@` cho chính domain đang mở. [Hướng dẫn quản lý bản ghi DNS của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
 
 Khi token hết hạn, vào **Connections → Replace token** để thay token. Nếu vừa đổi quyền hoặc phạm vi zone, bấm **Refresh domains** để tải lại danh sách. **Remove** chỉ gỡ kết nối khỏi Toolkit. Muốn thu hồi token, dùng trang **API Tokens** của Cloudflare.
+
+## Thêm domain vào Cloudflare
+
+1. Trong **Domains**, bấm **Add domain**, chọn kết nối **Account API Token** và nhập domain gốc đã sở hữu, ví dụ `example.com`. Nếu kết nối chưa thấy domain nào, sao chép **Account ID** từ Cloudflare Dashboard rồi nhập vào Toolkit. [Cách tìm Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
+2. Bấm **Create zone** để tạo zone kiểu **Full setup**. Tài liệu Cloudflare liệt kê `Zone Edit` hoặc `DNS Edit` cho API tạo zone. [Quyền API tạo zone](https://developers.cloudflare.com/api/resources/zones/methods/create/)
+3. Nếu domain đang chạy website hoặc email, bấm **Open Cloudflare DNS** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy nameservers**, rồi cập nhật nameserver tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
+4. Mở lại domain và bấm **Refresh domains** để xem Cloudflare đã chuyển trạng thái từ **Pending** sang **Active** chưa.
 
 ## Khóa vault
 
