@@ -84,3 +84,17 @@ The reader has ADHD. Shape every response so it can be acted on:
 10. Omit preambles and repeated recaps; include required acceptance or blocker reports.
 
 Explain fully when asked. Confirm before destructive actions outside the scope of an explicit approval. Use the active workflow's retry and escalation rules. Outside such a workflow, stop after three failed fixes and name the doubtful assumption. Ask one focused question when a required decision cannot be resolved from repository evidence.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
