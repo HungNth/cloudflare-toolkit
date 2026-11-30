@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Use a disposable Chrome profile and intercept Cloudflare at the HTTP boundary.
 const profile = mkdtempSync(join(tmpdir(), 'toolkit-dns-profile.'));
-function startChrome() {
+function startChrome(userDataDir = profile) {
   const chrome = spawn(process.env.TOOLKIT_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     ...(process.env.TOOLKIT_HEADED ? [] : ['--headless']),
     '--host-resolver-rules=MAP api.cloudflare.com ~NOTFOUND',
     '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
-    `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'data:text/html,Toolkit%20test%20tab',
+    `--user-data-dir=${userDataDir}`, '--no-first-run', '--no-default-browser-check', 'data:text/html,Toolkit%20test%20tab',
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const events = new Map();
   let stderr = '';
@@ -1485,7 +1486,7 @@ async function exerciseDomainFilters(tab, url) {
   assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\').value'), "email");
   assert.equal((await domainRows(tab)).length, 8);
   const storedKeys = Object.keys(await evaluate(tab.id, "chrome.storage.local.get(null)"));
-  assert.deepEqual(storedKeys.sort(), ["toolkitDomainSort", "toolkitVault"]);
+  assert.deepEqual(storedKeys.sort(), ["toolkitDomainSort", "toolkitTheme", "toolkitVault"]);
   console.log("Domains filters narrow by account/email, preserve across DNS navigation, reset on reopen, and keep full connection choices");
   return tab;
 }
@@ -1761,8 +1762,12 @@ async function exerciseDomainCreation(tab, url) {
     assert.equal(label.text, status);
     assert(label.visible, `${status} should be visible with aria-expanded=${expanded}`);
     if (hovered) assert(label.hovered, `${status} trigger should be hovered`);
-    const statusColors = { Pending: "oklch(0.473 0.137 46.201)", Active: "oklch(0.448 0.119 151.328)" };
-    assert.equal(label.color, statusColors[status] ?? label.defaultColor, `${status} text color`);
+    if (status === "Pending" || status === "Active") {
+      assert.notEqual(label.color, label.defaultColor, `${status} should use a status color`);
+      await assertTextContrast(tab, `${disclosure} [role="status"] strong`, setup);
+    } else {
+      assert.equal(label.color, label.defaultColor, `${status} should use the default text color`);
+    }
   }
   await expectSetup(true, "Pending");
   await see(tab, nameservers[1], setup);
@@ -1795,7 +1800,8 @@ async function exerciseDomainCreation(tab, url) {
         name: `${i === index ? "Copied" : "Copy"} ${name}`,
         width: initialCopyButtons[i].width,
       })));
-    assert.equal(current[index].color, "oklch(0.448 0.119 151.328)");
+    assert.notEqual(current[index].color, initialCopyButtons[index].color);
+    await assertTextContrast(tab, `${copyButtons}[aria-label="Copied ${hostname}"] span`, setup);
     assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), hostname);
   }
 
@@ -2009,6 +2015,511 @@ async function exerciseDashboardNavigation(url) {
   assert.equal(await evaluate(connections.id, "location.href"), url);
   for (const tab of [connections, domains]) await send("Target.closeTarget", { targetId: tab.targetId });
   console.log("dashboard navigation: independent reload, Back and Forward, base URL and cross-tab lock");
+}
+
+async function exerciseSettingsNavigation(tab) {
+  assert.deepEqual(await evaluate(tab.id,
+    '[...document.querySelectorAll("nav a[href]")].map(link => link.textContent.trim())'),
+    ["Domains", "Connections", "Settings"]);
+  await click(tab, "Connections");
+  await see(tab, "Connections", "h1");
+  await click(tab, "Settings");
+  await see(tab, "Settings", "h1");
+  const loadedAt = await evaluate(tab.id, "performance.timeOrigin");
+  await send("Page.reload", {}, tab.id);
+  await eventually("Settings tab reloaded", () => evaluate(tab.id, `performance.timeOrigin !== ${loadedAt}`));
+  await see(tab, "Settings", "h1");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'nav [aria-current="page"]\').textContent.trim()'), "Settings");
+  await evaluate(tab.id, "history.back()");
+  await see(tab, "Connections", "h1");
+  await evaluate(tab.id, "history.forward()");
+  await see(tab, "Settings", "h1");
+  assert.deepEqual(await evaluate(tab.id, `Array.from(document.querySelectorAll('select[name="theme"] option'))
+    .map(option => [option.textContent, option.selected])`), [["System", true], ["Dark", false], ["Light", false]]);
+  await click(tab, "Domains");
+  console.log("Settings navigation: ordered links, reload, Back and Forward");
+}
+
+async function downloadToolkitBackup(tab, directory, sourcePassword = password) {
+  const path = resolve(directory, "cloudflare-toolkit-backup.json");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: directory });
+  await click(tab, "Export backup");
+  await eventually("a fresh password prompt", () => evaluate(tab.id,
+    'document.querySelector(\'[role="dialog"] input[type="password"]\')?.value === ""'));
+  await fill(tab, "password", sourcePassword);
+  await click(tab, "Download backup", '[role="dialog"]');
+  await eventually("encrypted Toolkit backup download", () => existsSync(path));
+  await eventually("backup dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  return path;
+}
+
+async function createToolkitBackupFixture(url) {
+  const tab = await openDashboard(url);
+  await see(tab, "Set up your vault", "h1");
+  await fill(tab, "password", password);
+  await fill(tab, "confirmation", password);
+  await click(tab, "Create vault");
+  await click(tab, "Connections");
+  await connect(tab, firstEmail, firstToken);
+  await connect(tab, secondEmail, secondToken, { account: true });
+  await click(tab, "Domains");
+  await selectOption(tab, "sort", "email");
+  await click(tab, "Settings");
+  await selectOption(tab, "theme", "dark");
+  await expectAppearance(tab, "dark");
+  return downloadToolkitBackup(tab, resolve(profile, "backup-fixture"));
+}
+
+async function chooseToolkitBackup(tab, path) {
+  const { root } = await send("DOM.getDocument", {}, tab.id);
+  const { nodeId } = await send("DOM.querySelector", {
+    nodeId: root.nodeId, selector: '[role="dialog"] input[type="file"]',
+  }, tab.id);
+  assert(nodeId, "The backup file picker was missing");
+  await send("DOM.setFileInputFiles", { nodeId, files: [path] }, tab.id);
+}
+
+async function restartWithExtension(output, url, userDataDir) {
+  await chrome.close();
+  chrome = startChrome(userDataDir);
+  const { id } = await send("Extensions.loadUnpacked", { path: output });
+  assert(url.startsWith(`chrome-extension://${id}/`));
+}
+
+async function exerciseFreshBackupRestore(output, url, backupPath) {
+  const userDataDir = resolve(profile, "fresh-restore-profile");
+  await restartWithExtension(output, url, userDataDir);
+  const first = await openDashboard(url);
+  const second = await openDashboard(`${url}#settings`);
+  for (const tab of [first, second]) await see(tab, "Set up your vault", "h1");
+  const dialog = '[role="dialog"]';
+  const beforeWrites = writes().length;
+  const previousPreferences = { toolkitTheme: "light", toolkitDomainSort: "account" };
+  await evaluate(first.id, `chrome.storage.local.set(${JSON.stringify(previousPreferences)})`);
+
+  async function enterBackup(path, sourcePassword = password) {
+    await click(first, "Restore from backup");
+    await see(first, "Restore from backup", dialog);
+    await chooseToolkitBackup(first, path);
+    await fill(first, "backupPassword", sourcePassword);
+  }
+
+  async function cancelRestore() {
+    await click(first, "Cancel", dialog);
+    await eventually("restore dialog closed", () => evaluate(first.id, '!document.querySelector("[role=dialog]")'));
+    await eventually("focus returned to Restore from backup", () =>
+      evaluate(first.id, 'document.activeElement?.textContent.trim() === "Restore from backup"'));
+    for (const tab of [first, second]) {
+      await see(tab, "Set up your vault", "h1");
+      await expectAppearance(tab, "light");
+    }
+    assert.deepEqual(await evaluate(first.id, `chrome.storage.local.get(${JSON.stringify([...Object.keys(previousPreferences), "toolkitVault"])})`),
+      previousPreferences);
+    assert.deepEqual(await evaluate(first.id, "chrome.storage.session.get(null)"), {});
+  }
+
+  await enterBackup(backupPath);
+  await cancelRestore();
+  const envelope = JSON.parse(readFileSync(backupPath, "utf8"));
+  const tampered = Buffer.from(envelope.ciphertext, "base64");
+  tampered[0] ^= 1;
+  const key = pbkdf2Sync(password, Buffer.from(envelope.salt, "base64"), 600_000, 32, "sha256");
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const connection = { id: "815ce692-761d-4d6a-b99e-c3e1833f0419", email: firstEmail, token: firstToken, accountToken: false };
+  const duplicateIds = Buffer.concat([cipher.update(JSON.stringify({
+    connections: [connection, { ...connection, email: secondEmail }], theme: "dark", domainSort: "email",
+  })), cipher.final(), cipher.getAuthTag()]);
+  const rejected = [
+    ["malformed", "{", "Choose a valid Toolkit backup file."],
+    ["unsupported", JSON.stringify({ ...envelope, version: 2 }), "This Toolkit backup version is unsupported."],
+    ["tampered", JSON.stringify({ ...envelope, ciphertext: tampered.toString("base64") }), "Could not unlock this backup."],
+    ["duplicate-ids", JSON.stringify({ ...envelope, iv: iv.toString("base64"), ciphertext: duplicateIds.toString("base64") }), "Choose a valid Toolkit backup file."],
+  ];
+  for (const [name, contents, error] of rejected) {
+    const path = resolve(profile, `${name}.json`);
+    writeFileSync(path, contents);
+    await enterBackup(path);
+    await click(first, "Restore backup", dialog);
+    await see(first, error, `${dialog} [role="alert"]`);
+    await cancelRestore();
+  }
+
+  await enterBackup(backupPath, "wrong vault password");
+  await click(first, "Restore backup", dialog);
+  await see(first, "Could not unlock this backup.", `${dialog} [role="alert"]`);
+  await cancelRestore();
+
+  await evaluate(first.id, `(async () => {
+    const storage = chrome.storage.local;
+    const remaining = storage.QUOTA_BYTES - await storage.getBytesInUse(null);
+    await storage.set({ padding: "x".repeat(remaining - 64) });
+  })()`);
+  await enterBackup(backupPath);
+  await click(first, "Restore backup", dialog);
+  await see(first, "Could not save the restored Vault.", `${dialog} [role="alert"]`);
+  await cancelRestore();
+  await evaluate(first.id, 'chrome.storage.local.remove("padding")');
+
+  await enterBackup(backupPath);
+  await click(first, "Restore backup", dialog);
+
+  async function seeRestoredDomains(tab) {
+    await see(tab, "Domains", "h1");
+    await see(tab, firstEmail, "table");
+    await see(tab, secondEmail, "table");
+    await expectAppearance(tab, "dark");
+    await eventually("restored Domain sort", () => evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\')?.value === "email"'));
+  }
+
+  for (const tab of [first, second]) {
+    await seeRestoredDomains(tab);
+    assert.equal(await evaluate(tab.id, "location.href"), url);
+  }
+  for (const [email, token] of [[firstEmail, firstToken], [secondEmail, secondToken]]) {
+    const beforeRequests = requests.length;
+    await click(first, zoneA.name);
+    await click(first, email, dialog);
+    await see(first, "CAA", "table");
+    assert(requests.slice(beforeRequests).some((request) => request.token === token &&
+      request.pathname.endsWith(`/${zoneA.id}/dns_records`)));
+    await click(first, "Back to domains");
+  }
+
+  await restartWithExtension(output, url, userDataDir);
+  const restarted = await openDashboard(url);
+  await see(restarted, "Unlock your vault", "h1");
+  await fill(restarted, "password", password);
+  await click(restarted, "Unlock vault");
+  await seeRestoredDomains(restarted);
+  assert.equal(writes().length, beforeWrites);
+  console.log("Fresh Chrome preserves preferences on rejected restores, restores the Toolkit backup in both tabs, and unlocks with the source password after restart");
+}
+
+async function exerciseBackupExport(tab) {
+  const directory = resolve(profile, "backup-rejected-downloads");
+  const beforeWrites = writes().length;
+  mkdirSync(directory);
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: directory });
+  const previousSort = await eventually("domain sort preference", () => evaluate(tab.id,
+    `document.querySelector('select[name="sort"]')?.value`));
+  await selectOption(tab, "sort", "email");
+  await click(tab, "Settings");
+  const previousTheme = await eventually("theme preference", () => evaluate(tab.id,
+    `document.querySelector('select[name="theme"]')?.value`));
+  await selectOption(tab, "theme", "dark");
+  await click(tab, "Export backup");
+  await fill(tab, "password", "incorrect vault password");
+  await click(tab, "Download backup", '[role="dialog"]');
+  await see(tab, "Incorrect vault password.", '[role="dialog"] [role="alert"]');
+  assert.deepEqual(readdirSync(directory), []);
+  await click(tab, "Cancel", '[role="dialog"]');
+  await eventually("backup cancelled", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  await eventually("focus returned to Export backup", () => evaluate(tab.id, 'document.activeElement?.textContent.trim() === "Export backup"'));
+  assert.deepEqual(readdirSync(directory), []);
+
+  const path = await downloadToolkitBackup(tab, resolve(profile, "backup-downloads"));
+  const contents = readFileSync(path, "utf8");
+  for (const value of [firstToken, secondToken, firstEmail, secondEmail, password]) {
+    assert(!contents.includes(value), "The backup exposed a fixture secret in plaintext");
+  }
+  const envelope = JSON.parse(contents);
+  assert.deepEqual(Object.keys(envelope).sort(), ["ciphertext", "format", "iv", "salt", "version"]);
+  assert.equal(envelope.format, "cloudflare-toolkit-backup");
+  assert.equal(envelope.version, 1);
+  const salt = Buffer.from(envelope.salt, "base64");
+  const iv = Buffer.from(envelope.iv, "base64");
+  assert.equal(salt.length, 16);
+  assert.equal(iv.length, 12);
+  const ciphertext = Buffer.from(envelope.ciphertext, "base64");
+  const key = pbkdf2Sync(password, salt, 600_000, 32, "sha256");
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(ciphertext.subarray(-16));
+  const payload = JSON.parse(Buffer.concat([decipher.update(ciphertext.subarray(0, -16)), decipher.final()]));
+  assert.deepEqual(Object.keys(payload).sort(), ["connections", "domainSort", "theme"]);
+  assert.equal(payload.theme, "dark");
+  assert.equal(payload.domainSort, "email");
+  assert.deepEqual(payload.connections.map(({ id, ...connection }) => {
+    assert.match(id, /^[\da-f-]{36}$/);
+    return connection;
+  }), [
+    { email: firstEmail, token: firstToken, accountToken: false },
+    { email: secondEmail, token: secondToken, accountToken: true },
+  ]);
+  assert.notEqual(payload.connections[0].id, payload.connections[1].id);
+
+  const secondPath = await downloadToolkitBackup(tab, resolve(profile, "backup-second-downloads"));
+  const second = JSON.parse(readFileSync(secondPath, "utf8"));
+  assert.notEqual(second.salt, envelope.salt);
+  assert.notEqual(second.iv, envelope.iv);
+  assert.equal(writes().length, beforeWrites);
+  await selectOption(tab, "theme", previousTheme);
+  await click(tab, "Domains");
+  await selectOption(tab, "sort", previousSort);
+  console.log("Toolkit backup export verifies the password, downloads encrypted connections and preferences, and makes no DNS changes");
+  return path;
+}
+
+async function emulateAppearance(tab, appearance) {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: appearance }] }, tab.id);
+  await eventually(`system appearance is ${appearance}`, () => evaluate(tab.id,
+    `matchMedia(${JSON.stringify(`(prefers-color-scheme: ${appearance})`)}).matches`));
+}
+
+async function exerciseReplaceBackup(output, url, path) {
+  const dialog = '[role="dialog"]';
+  const confirm = '[role="alertdialog"]';
+  const destinationPassword = "different destination vault password";
+  const destinationEmail = "destination@example.test";
+  const damagedPath = resolve(profile, "tampered-toolkit-backup.json");
+  const damaged = JSON.parse(readFileSync(path, "utf8"));
+  damaged.ciphertext = (damaged.ciphertext.startsWith("A") ? "B" : "A") + damaged.ciphertext.slice(1);
+  writeFileSync(damagedPath, JSON.stringify(damaged));
+
+  const userDataDir = resolve(profile, "replace-restore-profile");
+  await restartWithExtension(output, url, userDataDir);
+  const editor = await openDashboard(url);
+  await see(editor, "Set up your vault", "h1");
+  await fill(editor, "password", destinationPassword);
+  await fill(editor, "confirmation", destinationPassword);
+  await click(editor, "Create vault");
+  await connect(editor, destinationEmail, replacementToken);
+  await selectOption(editor, "sort", "account");
+  const settings = await openDashboard(url);
+  await click(settings, "Settings");
+  await selectOption(settings, "theme", "light");
+  await see(editor, destinationEmail, "table");
+  await click(editor, zoneA.name);
+  await see(editor, "CAA", "table");
+  await setRowSelected(editor, `Select A ${original.name}`, true);
+  await click(editor, "Edit A www.example.test");
+  await fill(editor, "content", "192.0.2.212");
+  await send("Target.activateTarget", { targetId: settings.targetId });
+  const beforeWrites = writes().length;
+  const editorLocation = await evaluate(editor.id, "location.href");
+  const previousSession = await evaluate(editor.id, "history.state.dashboardSession");
+
+  async function preview(file, sourcePassword) {
+    await click(settings, "Restore from backup");
+    await see(settings, "Restore from backup", `${dialog} h2`);
+    await chooseToolkitBackup(settings, file);
+    await fill(settings, "backupPassword", sourcePassword);
+    await click(settings, "Preview restore", dialog);
+  }
+
+  async function stillEditing() {
+    assert.equal(await evaluate(editor.id, "location.href"), editorLocation);
+    assert.equal(await evaluate(editor.id, "history.state.dashboardSession"), previousSession);
+    assert.equal(await evaluate(editor.id, 'document.querySelector(\'input[name="content"]\')?.value'), "192.0.2.212");
+    assert.equal(await evaluate(editor.id, 'document.querySelectorAll("tbody input:checked").length'), 1);
+    assert.equal(await evaluate(editor.id, "document.documentElement.dataset.theme"), "light");
+    assert.equal(writes().length, beforeWrites);
+  }
+
+  await preview(path, "wrong backup password");
+  await see(settings, "password", `${dialog} [role="alert"]`);
+  await stillEditing();
+  await click(settings, "Cancel", dialog);
+  await preview(damagedPath, password);
+  await see(settings, "backup", `${dialog} [role="alert"]`);
+  await stillEditing();
+  await click(settings, "Cancel", dialog);
+
+  await preview(path, password);
+  await see(settings, "Replace 1 saved connection", confirm);
+  await see(settings, "restore 2 connections", confirm);
+  await see(settings, "All dashboard tabs will return to Domains and lose unsaved edits and selections.", confirm);
+  await eventually("Cancel receives focus", () => evaluate(settings.id, 'document.activeElement?.textContent.trim() === "Cancel"'));
+  await click(settings, "Cancel", confirm);
+  await stillEditing();
+  await click(settings, "Connections");
+  await see(settings, destinationEmail, "main");
+  await click(settings, "Domains");
+  await eventually("destination sort preserved", () => evaluate(settings.id, 'document.querySelector(\'select[name="sort"]\')?.value === "account"'));
+  await click(settings, "Settings");
+
+  await preview(path, password);
+  await fill(settings, "destinationPassword", "incorrect destination password");
+  await click(settings, "Replace vault", confirm);
+  await see(settings, "Incorrect vault password.", `${confirm} [role="alert"]`);
+  await stillEditing();
+
+  const originalStore = await evaluate(settings.id, "chrome.storage.local.get(null)");
+  await evaluate(settings.id, `(async () => {
+    const local = chrome.storage.local;
+    const free = local.QUOTA_BYTES - await local.getBytesInUse(null);
+    await local.set({ padding: "x".repeat(free - "padding".length - 2) });
+  })()`);
+  await fill(settings, "destinationPassword", destinationPassword);
+  await click(settings, "Replace vault", confirm);
+  await see(settings, "Could not restore the backup.", `${confirm} [role="alert"]`);
+  await stillEditing();
+  await evaluate(settings.id, 'chrome.storage.local.remove("padding")');
+  assert.deepEqual(await evaluate(settings.id, "chrome.storage.local.get(null)"), originalStore);
+
+  const beforeRestore = requests.length;
+  await click(settings, "Replace vault", confirm);
+  for (const tab of [settings, editor]) {
+    await see(tab, "Domains", "h1");
+    await see(tab, firstEmail, "table");
+    await see(tab, secondEmail, "table");
+    await eventually("restored theme and domain sort", () => evaluate(tab.id,
+      'document.documentElement.dataset.theme === "dark" && document.querySelector(\'select[name="sort"]\')?.value === "email"'));
+    assert.notEqual(await evaluate(tab.id, "history.state.dashboardSession"), previousSession);
+    assert.equal(await evaluate(tab.id, "location.href"), url);
+    assert.equal(await evaluate(tab.id, `document.querySelector('${dialog}, ${confirm}')`), null);
+    assert.equal(await evaluate(tab.id, `document.body.textContent.includes(${JSON.stringify(destinationEmail)})`), false);
+  }
+  assert.equal(writes().length, beforeWrites);
+  assert(requests.slice(beforeRestore).some(({ token }) => token === secondToken));
+  await send("Target.activateTarget", { targetId: editor.targetId });
+  await click(editor, zoneA.name);
+  await click(editor, secondEmail, dialog);
+  await see(editor, "CAA", "table");
+  assert.equal(await evaluate(editor.id, 'document.querySelectorAll("tbody input:checked").length'), 0);
+
+  await restartWithExtension(output, url, userDataDir);
+  const restarted = await openDashboard(url);
+  await see(restarted, "Unlock your vault", "h1");
+  await fill(restarted, "password", password);
+  await click(restarted, "Unlock vault");
+  await see(restarted, "Incorrect vault password.", '[role="alert"]');
+  await fill(restarted, "password", destinationPassword);
+  await click(restarted, "Unlock vault");
+  await see(restarted, secondEmail, "table");
+  await click(restarted, "Lock vault");
+  await see(restarted, "Unlock your vault", "h1");
+  console.log("existing Toolkit backup restore: two passwords, two tabs, cancellation, tampering, quota failure and restart");
+}
+
+function luminance(color) {
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  assert(channels, `Expected a solid RGB color, got ${color}`);
+  const linear = channels.slice(1).map((value) => {
+    const channel = Number(value) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(first, second) {
+  const [darker, lighter] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+async function expectAppearance(tab, appearance) {
+  await eventually(`${appearance} Toolkit canvas`, async () => {
+    const colors = await evaluate(tab.id, `(() => {
+      const header = document.querySelector('header');
+      if (!header) return null;
+      const style = getComputedStyle(header);
+      return [style.color, style.backgroundColor];
+    })()`);
+    return colors && (luminance(colors[1]) < 0.2 ? "dark" : "light") === appearance && contrast(...colors) >= 4.5;
+  });
+}
+
+async function assertTextContrast(tab, selector, backgroundSelector) {
+  const colors = await evaluate(tab.id, `[
+    getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color,
+    getComputedStyle(document.querySelector(${JSON.stringify(backgroundSelector)})).backgroundColor,
+  ]`);
+  assert(contrast(...colors) >= 4.5, `${selector} text must stay readable: ${colors.join(" on ")}`);
+}
+
+const themeTrigger = 'header button[aria-label="Theme"]';
+const themeItems = '[role="menu"] [role="menuitemradio"]';
+
+async function expectThemeMenu(tab, selected) {
+  await eventually("three visible theme choices", () => evaluate(tab.id, `(() => {
+    const items = [...document.querySelectorAll('${themeItems}')];
+    return items.length === 3 && items.every(item => {
+      const box = item.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+    });
+  })()`));
+  assert.deepEqual(await evaluate(tab.id, `Array.from(document.querySelectorAll('${themeItems}'), item => [
+    item.textContent.trim(), item.getAttribute('aria-checked'), Boolean(item.querySelector('svg')),
+  ])`), ["System", "Dark", "Light"].map(label => [label, String(label === selected), label === selected]));
+}
+
+async function openThemeMenu(tab, selected) {
+  if (tab.targetId) await send("Target.activateTarget", { targetId: tab.targetId });
+  await click(tab, "Theme", "header");
+  await expectThemeMenu(tab, selected);
+}
+
+async function expectThemeMenuClosed(tab) {
+  await eventually("theme menu dismissed", () => evaluate(tab.id,
+    `document.querySelector('${themeTrigger}').getAttribute('aria-expanded') === 'false' && !document.querySelector('${themeItems}')`));
+}
+
+async function expectFocusedTheme(tab, label) {
+  await eventually(`${label} focused in the theme menu`, () => evaluate(tab.id,
+    `document.activeElement.matches('${themeItems}') && document.activeElement.textContent.trim() === ${JSON.stringify(label)}`));
+}
+
+async function exerciseThemes(settings, url, popupUrl) {
+  const popup = await openDashboard(popupUrl);
+  const records = await openDashboard(url);
+  const tabs = [settings, popup, records];
+  const dialog = '[role="dialog"]';
+  const proxyLabel = 'tbody tr:has(input:checked) td:nth-last-child(2) span';
+  for (const tab of tabs) await emulateAppearance(tab, "light");
+  await click(settings, "Settings");
+  await selectOption(records, "accountFilter", zoneA.account.id);
+  await click(records, zoneA.name);
+  await click(records, secondEmail, dialog);
+  await see(records, "DNS only", "table");
+  await setRowSelected(records, `Select A ${original.name}`, true);
+  await click(records, "Edit A www.example.test");
+  await see(records, "Edit DNS record", dialog);
+  await fill(records, "content", "192.0.2.200");
+  await click(records, "Proxy status", dialog);
+  await see(records, "Proxied", dialog);
+
+  for (const appearance of ["light", "dark"]) {
+    for (const tab of tabs) {
+      await emulateAppearance(tab, appearance);
+      await expectAppearance(tab, appearance);
+    }
+    await assertTextContrast(records, proxyLabel, 'div:has(> table)');
+    await assertTextContrast(records, `${dialog} button[role="switch"] span:last-child`, dialog);
+    await assertTextContrast(records, `${dialog} h2`, dialog);
+    await pressKey(records.id, "Tab", 9);
+    const focus = await evaluate(records.id, `(() => {
+      const style = getComputedStyle(document.activeElement);
+      return { width: style.outlineWidth, color: style.outlineColor,
+        surface: getComputedStyle(document.querySelector('${dialog}')).backgroundColor };
+    })()`);
+    assert(contrast(focus.color, focus.surface) >= 3 && parseInt(focus.width) >= 2, `Expected a visible focus outline: ${JSON.stringify(focus)}`);
+  }
+
+  for (const [preference, system, visible] of [["Light", "dark", "light"], ["Dark", "light", "dark"], ["System", "light", "light"]]) {
+    await selectOption(settings, "theme", preference.toLowerCase());
+    for (const tab of tabs) {
+      await emulateAppearance(tab, system);
+      await expectAppearance(tab, visible);
+    }
+    await eventually(`${preference} is selected`, () => evaluate(settings.id,
+      `document.querySelector('select[name="theme"]:enabled')?.value === ${JSON.stringify(preference.toLowerCase())}`));
+    for (const tab of [settings, popup]) {
+      await openThemeMenu(tab, preference);
+      await pressKey(tab.id, "Escape", 27);
+      await expectThemeMenuClosed(tab);
+    }
+  }
+
+  await openThemeMenu(settings, "System");
+  await clickElement(settings, themeItems, 1);
+  for (const tab of tabs) await expectAppearance(tab, "dark");
+  assert.equal(await evaluate(settings.id, `document.querySelector('select[name="theme"]').value`), "dark");
+  await openThemeMenu(popup, "Dark");
+
+  assert.equal(await evaluate(records.id, `document.querySelector('${dialog} input[name="content"]').value`), "192.0.2.200");
+  for (const tab of [popup, records]) await send("Target.closeTarget", { targetId: tab.targetId });
+  await click(settings, "Domains");
+  console.log("appearance: live System, shared Settings and header choices, dialog focus and DNS row contrast");
 }
 
 async function exerciseRecordsNavigation(url) {
@@ -2304,7 +2815,7 @@ async function verifyExtensionIcons(output, tab) {
   console.log("manifest PNG icons and options SVG favicon verified");
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidInteractive = false, forbidPlaceholderBar = false }) {
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
@@ -2319,7 +2830,7 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
       ok: true,
       headingText: heading?.textContent?.trim() ?? null,
       hasPlaceholderBar: Boolean(header.querySelector('span[aria-hidden="true"]')),
-      hasInteractive: Boolean(header.querySelector("a, button")),
+      hasInteractive: Boolean(svg.closest("a, button") || label.closest("a, button")),
       ariaHidden: svg.getAttribute("aria-hidden"),
       viewBox: svg.getAttribute("viewBox"),
       fills: Array.from(svg.querySelectorAll("path")).map((path) => path.getAttribute("fill")),
@@ -2333,7 +2844,7 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
   assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
   if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
-  if (forbidInteractive) assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
+  assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
   assert.equal(result.viewBox, "0 0 49 22");
   assert.deepEqual(result.fills, ["#FF5E1F", "#FF9911"]);
@@ -2344,19 +2855,31 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
   assert(result.verticalDiff <= 3, `Logo should be vertically aligned with label: ${JSON.stringify(result)}`);
 }
 
-async function exerciseDashboard(output, url) {
+async function exerciseDashboard(output, url, popupUrl) {
   let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
+  for (const appearance of ["dark", "light"]) {
+    await emulateAppearance(first, appearance);
+    await expectAppearance(first, appearance);
+  }
   await verifyExtensionIcons(output, first);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await openThemeMenu(first, "System");
+  await clickElement(first, themeItems, 1);
+  await expectAppearance(first, "dark");
+  await openThemeMenu(first, "Dark");
+  await clickElement(first, themeItems);
+  await expectAppearance(first, "light");
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
+  await see(first, "Domains", "h1");
+  await exerciseSettingsNavigation(first);
   await exerciseTokenDetection(first);
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
@@ -2377,6 +2900,7 @@ async function exerciseDashboard(output, url) {
   await exerciseRecordsRecovery(url);
   first = await exerciseDomainSort(first, url);
   first = await exerciseDomainFilters(first, url);
+  await exerciseThemes(first, url, popupUrl);
   await exerciseDomainSearch(first);
   await click(first, "Connections");
   await removeConnectionRow(first, catalogEmailZ);
@@ -2387,6 +2911,9 @@ async function exerciseDashboard(output, url) {
   await click(first, "Connections");
   await see(first, "User API Token");
   await see(first, "Account API Token");
+  await click(first, "Domains");
+  const backupPath = await exerciseBackupExport(first);
+  await click(first, "Connections");
   discoverMore = true;
   await click(first, "Refresh domains");
   await click(first, "Domains");
@@ -2481,6 +3008,14 @@ async function exerciseDashboard(output, url) {
   assert(url.startsWith(`chrome-extension://${id}/`));
   const restarted = await openDashboard(url);
   await see(restarted, "Unlock your vault", "h1");
+  await emulateAppearance(restarted, "light");
+  await expectAppearance(restarted, "dark");
+  await openThemeMenu(restarted, "Dark");
+  await clickElement(restarted, themeItems, 2);
+  await expectAppearance(restarted, "light");
+  await openThemeMenu(restarted, "Light");
+  await clickElement(restarted, themeItems, 1);
+  await expectAppearance(restarted, "dark");
   assert.deepEqual(await evaluate(restarted.id, "chrome.storage.session.get(null)"), {});
   await fill(restarted, "password", password);
   await click(restarted, "Unlock vault");
@@ -2495,8 +3030,11 @@ async function exerciseDashboard(output, url) {
   await see(restarted, "Set up your vault", "h1");
   const afterReset = await evaluate(restarted.id, "chrome.storage.local.get(null)");
   assert.equal(afterReset.toolkitVault, undefined);
-  assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort"), []);
+  assert.equal(afterReset.toolkitTheme, "dark");
+  assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort" && key !== "toolkitTheme"), []);
   console.log("overlap, replacement, local removal, encrypted storage, shared lock, password rejection, Chrome restart and vault reset");
+  denied.delete(firstToken);
+  return backupPath;
 }
 
 try {
@@ -2511,13 +3049,32 @@ try {
   assert.equal(manifest.options_ui?.open_in_tab, true);
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
-  for (const method of ['mouse', 'keyboard']) {
+  const freshRestoreOnly = process.argv.includes("--fresh-restore");
+  const replaceRestoreOnly = process.argv.includes("--replace-restore");
+  const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
+  for (const method of restoreOnly ? [] : ['mouse', 'keyboard']) {
+    const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
+    if (options) {
+      await see(options, 'Set up your vault', 'h1');
+      await emulateAppearance(options, 'light');
+      await expectAppearance(options, 'light');
+    }
     await send('Target.activateTarget', { targetId });
     await send('Extensions.triggerAction', { id: extensionId, targetId: tabTargetId });
     const popup = await eventually('the real toolbar popup', async () => (await targets()).find(target => target.url === popupUrl));
     const { sessionId } = await send('Target.attachToTarget', { targetId: popup.targetId, flatten: true });
+    const toolbar = { id: sessionId };
     await send('Runtime.enable', {}, sessionId);
-    const action = 'document.querySelector(\'button[type="button"]\')';
+    if (method === 'mouse') {
+      await emulateAppearance(toolbar, "dark");
+      await expectAppearance(toolbar, "dark");
+      await openThemeMenu(toolbar, "System");
+      await pressKey(sessionId, "Escape", 27);
+      await expectThemeMenuClosed(toolbar);
+    }
+    await emulateAppearance(toolbar, "light");
+    await expectAppearance(toolbar, "light");
+    const action = `${buttons('Open Cloudflare Toolkit')}[0]`;
     const details = await eventually('the rendered dashboard action', () => evaluate(sessionId, `(() => {
       const link = ${action};
       if (!link) return null;
@@ -2535,9 +3092,36 @@ try {
     assert.equal(details.radius, '8px');
     assert.equal(details.border, 'rgb(23, 23, 23)');
     assert(details.h >= 44, JSON.stringify(details));
-    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, forbidInteractive: true });
+    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true });
 
     if (method === 'keyboard') {
+      for (const tab of [toolbar, options]) {
+        await emulateAppearance(tab, 'dark');
+        await expectAppearance(tab, 'dark');
+      }
+      await pressKey(sessionId, 'Tab', 9);
+      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectThemeMenu(toolbar, 'System');
+      await expectFocusedTheme(toolbar, 'System');
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectFocusedTheme(toolbar, 'Dark');
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectFocusedTheme(toolbar, 'Light');
+      await pressKey(sessionId, 'Enter', 13);
+      await expectThemeMenuClosed(toolbar);
+      await expectAppearance(toolbar, 'light');
+      await expectAppearance(options, 'light');
+      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectThemeMenu(toolbar, 'Light');
+      await expectFocusedTheme(toolbar, 'System');
+      await pressKey(sessionId, 'Enter', 13);
+      await expectThemeMenuClosed(toolbar);
+      await expectAppearance(toolbar, 'dark');
+      await expectAppearance(options, 'dark');
+      await emulateAppearance(toolbar, 'light');
+      await expectAppearance(toolbar, 'light');
       await pressKey(sessionId, 'Tab', 9);
       const focus = await evaluate(sessionId, `(() => {
         const link = ${action};
@@ -2547,6 +3131,7 @@ try {
           style: style.outlineStyle };
       })()`);
       assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(23, 23, 23)', style: 'solid' });
+      assert.equal(await evaluate(options.id, 'document.hasFocus()'), false);
       await pressKey(sessionId, 'Enter', 13);
     } else {
       const { x, y } = details;
@@ -2555,16 +3140,23 @@ try {
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', x, y, clickCount: 1 }, sessionId);
     }
 
-    const opened = await eventually('a new Toolkit options tab', async () => (await targets()).find(target =>
-      target.type === 'page' && target.targetId !== targetId && target.url.startsWith(dashboardUrl)
-    ));
-    console.log(`${method}: toolbar popup opened, Toolkit opened in a new tab`);
+    const opened = options
+      ? await eventually('the existing Toolkit options tab focused', async () =>
+        (await evaluate(options.id, 'document.hasFocus()')) && options)
+      : await eventually('a new Toolkit options tab', async () => (await targets()).find(target =>
+        target.type === 'page' && target.targetId !== targetId && target.url.startsWith(dashboardUrl)
+      ));
+    console.log(`${method}: toolbar popup opened, Toolkit options tab activated`);
     assert((await targets()).some(target => target.targetId === targetId && target.url.startsWith('data:')));
     await send('Target.closeTarget', { targetId: opened.targetId });
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
   }
-  await exerciseDashboard(output, dashboardUrl);
+  const backupPath = restoreOnly
+    ? await createToolkitBackupFixture(dashboardUrl)
+    : await exerciseDashboard(output, dashboardUrl, popupUrl);
+  if (!restoreOnly || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
+  if (!restoreOnly || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

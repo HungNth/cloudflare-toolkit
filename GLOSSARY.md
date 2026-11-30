@@ -56,6 +56,14 @@ The state Cloudflare reports for a **Domain**. A new Full setup domain is **Pend
 
 Access to Cloudflare through one **User API Token** or one **Account API Token**.
 
+**Vault**
+
+The password-protected collection of saved **Connections** on a Chrome profile, including their API tokens and **Management emails**.
+
+**Toolkit backup**
+
+A password-encrypted copy of a profile's **Vault** and saved Toolkit preferences, used to restore them on the same or another Chrome profile.
+
 **User API Token**
 
 A token that acts on behalf of a Cloudflare user and can grant scoped access across their **Cloudflare accounts**.

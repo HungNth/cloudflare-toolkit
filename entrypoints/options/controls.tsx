@@ -77,19 +77,20 @@ export function Modal({ title, description, dismiss, children, busy, disablePoin
   );
 }
 
-export function AlertModal({ title, description, dismiss, children, busy, initialFocus }: {
+export function AlertModal({ title, description, dismiss, children, busy, initialFocus, finalFocus }: {
   title: string;
   description: string;
   dismiss: () => void;
   children: ReactNode;
   busy?: boolean;
   initialFocus?: RefObject<HTMLButtonElement | null>;
+  finalFocus?: ComponentProps<typeof AlertDialog.Popup>["finalFocus"];
 }) {
   return (
     <AlertDialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdrop} />
-        <AlertDialog.Popup className={panel} initialFocus={initialFocus}>
+        <AlertDialog.Popup className={panel} initialFocus={initialFocus} finalFocus={finalFocus}>
           <AlertDialog.Title className="text-xl font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description className="wrap-anywhere text-sm text-muted-foreground">{description}</AlertDialog.Description>
           {children}
@@ -126,4 +127,13 @@ export function Confirm({ title, description, actionLabel, dismiss, confirm }: {
 export function formData(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
   return new FormData(event.currentTarget);
+}
+
+export function downloadFile(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

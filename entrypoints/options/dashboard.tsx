@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { isCloudflareAccessDenied, listZones, type Zone } from "@/lib/cloudflare";
+import { isDomainSort, readDomainSort, writeDomainSort, type DomainSort } from "@/lib/preferences";
+import { type Theme } from "@/lib/theme";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
@@ -10,21 +12,19 @@ import {
   accountFilterOptions,
   type Domain,
   type DomainFilters,
-  type DomainSort,
   emailFilterOptions,
   filterDomains,
   groupDomains,
-  isDomainSort,
-  readDomainSort,
   sortDomains,
-  writeDomainSort,
   type ZoneResult,
 } from "./domain-catalog";
 import { AddDomainForm } from "./domain-onboarding";
 import { DomainSearch } from "./domain-search";
 import { Records } from "./records";
+import { Settings } from "./settings";
 
-type DashboardView = "domains" | "connections";
+const dashboardPages = [["domains", "Domains"], ["connections", "Connections"], ["settings", "Settings"]] as const;
+type DashboardPage = (typeof dashboardPages)[number][0];
 
 function useZones(sessionId: string, connections: Connection[]) {
   const [results, setResults] = useState<Record<string, ZoneResult>>({});
@@ -105,13 +105,14 @@ function useRecordsDestination(route: DashboardRoute, connections: Connection[],
   return { connection, zone: listed ?? previous, unavailable, error: failure?.error, refreshing: !result };
 }
 
-export function Dashboard({ sessionId, connections, route, navigate }: {
+export function Dashboard({ sessionId, connections, route, navigate, theme }: {
   sessionId: string;
   connections: Connection[];
   route: DashboardRoute;
   navigate: NavigateDashboard;
+  theme: Theme;
 }) {
-  const view = route.page === "connections" ? "connections" : "domains";
+  const view = route.page === "records" ? "domains" : route.page;
   const [catalogNotice, setCatalogNotice] = useState<string>();
   const [choose, setChoose] = useState<string>();
   const [addingDomain, setAddingDomain] = useState<number>();
@@ -181,7 +182,7 @@ export function Dashboard({ sessionId, connections, route, navigate }: {
     setRemove(undefined);
   }
 
-  function navigatePage(page: DashboardView) {
+  function navigatePage(page: DashboardPage) {
     closeDestination();
     navigate({ page });
   }
@@ -209,7 +210,7 @@ export function Dashboard({ sessionId, connections, route, navigate }: {
               </>
             ) : <p role="status">Loading domain…</p>}
           </section>
-        ) : (
+        ) : view === "settings" ? <Settings theme={theme} sessionId={sessionId} /> : (
           <DashboardCatalog view={view} canAddDomain={destinations.length > 0} notice={unavailable ?? catalogNotice}
             hasConnections={connections.length > 0} addConnection={() => setForm({})}
             addDomain={() => setAddingDomain(navigationRevision.current)}
@@ -257,15 +258,15 @@ export function Dashboard({ sessionId, connections, route, navigate }: {
 }
 
 function DashboardNavigation({ view, navigate, sessionId }: {
-  view: DashboardView;
-  navigate: (view: DashboardView) => void;
+  view: DashboardPage;
+  navigate: (page: DashboardPage) => void;
   sessionId: string;
 }) {
   const lock = useAction();
   return (
     <aside className="flex flex-wrap items-start gap-2 md:flex-col">
       <nav aria-label="Toolkit" className="flex flex-wrap gap-1 md:w-full md:flex-col">
-        {(["domains", "connections"] as const).map((page) => (
+        {dashboardPages.map(([page, label]) => (
           <a key={page} href={dashboardHref({ page })} aria-current={view === page ? "page" : undefined}
             className={buttonVariants({ variant: view === page ? "outline" : "ghost", className: "md:justify-start" })}
             onClick={(event) => {
@@ -273,7 +274,7 @@ function DashboardNavigation({ view, navigate, sessionId }: {
               event.preventDefault();
               navigate(page);
             }}>
-            {page === "domains" ? "Domains" : "Connections"}
+            {label}
           </a>
         ))}
       </nav>
@@ -286,7 +287,7 @@ function DashboardNavigation({ view, navigate, sessionId }: {
 }
 
 function DashboardCatalog({ view, canAddDomain, notice, hasConnections, addConnection, addDomain, refresh, children }: {
-  view: DashboardView;
+  view: "domains" | "connections";
   canAddDomain: boolean;
   notice?: string;
   hasConnections: boolean;

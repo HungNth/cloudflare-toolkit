@@ -79,8 +79,8 @@ export function AddDomainForm({ sessionId, destinations, dismiss, refresh, creat
 }
 
 const domainStatusColors = new Map([
-  ["active", "text-green-800"],
-  ["pending", "text-amber-800"],
+  ["active", "text-success"],
+  ["pending", "text-warning"],
 ]);
 
 function useNameserverCopy() {
@@ -133,7 +133,7 @@ function NameserverList({ zone, copiedNameserver, copying, copy }: {
               <Button type="button" variant="outline" size="xs" className="w-16 aria-disabled:cursor-not-allowed"
                 aria-label={`${confirmed ? "Copied" : "Copy"} ${nameserver}`}
                 disabled={copying} focusableWhenDisabled onClick={() => copy(nameserver)}>
-                {confirmed ? <span className="text-green-800">Copied</span> : "Copy"}
+                {confirmed ? <span className="text-success">Copied</span> : "Copy"}
               </Button>
             </li>
           );

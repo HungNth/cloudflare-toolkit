@@ -1,0 +1,110 @@
+import { type RefObject, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { isThemePreference, themeLabels } from "@/lib/preferences";
+import { type Theme } from "@/lib/theme";
+import { exportBackup, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
+
+import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { RestoreBackupForm } from "./restore-backup";
+
+export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string }) {
+  const { busy, error, run } = useAction();
+  const [exporting, setExporting] = useState(false);
+  const [restore, setRestore] = useState<"choose" | BackupReplacement>();
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div className="grid gap-5">
+      <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
+      <section aria-labelledby="appearance-heading" className="grid gap-4 rounded-lg border border-border bg-background p-4 sm:p-5">
+        <h2 id="appearance-heading" className="text-lg font-semibold">Appearance</h2>
+        <div className="max-w-xs">
+          <SelectField label="Theme" name="theme" value={theme.preference} disabled={busy} onChange={(event) => {
+            const preference = event.currentTarget.value;
+            if (isThemePreference(preference)) void run(() => theme.setPreference(preference));
+          }}>
+            {Object.entries(themeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </SelectField>
+        </div>
+        {error && <ErrorMessage message={error} />}
+      </section>
+      <section aria-labelledby="backup-heading" className="grid gap-4 rounded-lg border border-border bg-background p-4 sm:p-5">
+        <div className="grid gap-1">
+          <h2 id="backup-heading" className="text-lg font-semibold">Toolkit backup</h2>
+          <p className="text-sm text-muted-foreground">Back up saved connections and preferences in an encrypted file.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button ref={exportButton} type="button" variant="outline" onClick={() => setExporting(true)}>Export backup</Button>
+          <Button ref={restoreButton} type="button" variant="outline" onClick={() => setRestore("choose")}>Restore from backup</Button>
+        </div>
+      </section>
+      {exporting && <ExportBackupForm sessionId={sessionId} dismiss={() => setExporting(false)} finalFocus={exportButton} />}
+      {restore === "choose" ? (
+        <RestoreBackupForm description="Choose an encrypted Toolkit backup and enter its Vault password to preview the replacement."
+          dismiss={() => setRestore(undefined)} finalFocus={restoreButton} actionLabel="Preview restore" busyLabel="Opening backup…"
+          restore={async (file, password) => setRestore(await previewBackupReplacement(sessionId, file, password))} />
+      ) : restore && (
+        <ReplaceBackupForm backup={restore} dismiss={() => setRestore(undefined)} finalFocus={restoreButton} />
+      )}
+    </div>
+  );
+}
+
+function ReplaceBackupForm({ backup, dismiss, finalFocus }: {
+  backup: BackupReplacement;
+  dismiss: () => void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  const { busy, error, run } = useAction();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const existing = `${backup.existing} saved connection${backup.existing === 1 ? "" : "s"}`;
+  const incoming = `${backup.incoming} connection${backup.incoming === 1 ? "" : "s"}`;
+  return (
+    <AlertModal title="Replace this Vault?" dismiss={dismiss} busy={busy} initialFocus={cancel} finalFocus={finalFocus}
+      description={`Replace ${existing} and restore ${incoming}. The backup’s theme and domain sort preferences will also be restored. All dashboard tabs will return to Domains and lose unsaved edits and selections.`}>
+      <form className="grid gap-4" onSubmit={(event) => {
+        const password = String(formData(event).get("destinationPassword"));
+        if (busy) return;
+        void run(() => backup.confirm(password));
+      }}>
+        <Field label="Current Vault password" name="destinationPassword" type="password" autoComplete="current-password" disabled={busy} required />
+        {error && <ErrorMessage message={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button ref={cancel} type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+          <Button type="submit" variant="destructive" disabled={busy}>{busy ? "Restoring…" : "Replace vault"}</Button>
+        </div>
+      </form>
+    </AlertModal>
+  );
+}
+
+function ExportBackupForm({ sessionId, dismiss, finalFocus }: {
+  sessionId: string;
+  dismiss: () => void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  const { busy, error, run } = useAction();
+  return (
+    <Modal title="Export Toolkit backup" description="The backup is encrypted with the Vault password you enter."
+      dismiss={dismiss} busy={busy} disablePointerDismissal finalFocus={finalFocus}>
+      <form className="grid gap-4" onSubmit={(event) => {
+        const password = String(formData(event).get("password"));
+        if (busy) return;
+        void run(async () => {
+          const contents = await exportBackup(sessionId, password);
+          downloadFile(new Blob([contents], { type: "application/json" }), "cloudflare-toolkit-backup.json");
+          dismiss();
+        });
+      }}>
+        <Field label="Current Vault password" name="password" type="password" autoComplete="current-password" disabled={busy} required />
+        {error && <ErrorMessage message={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Encrypting…" : "Download backup"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

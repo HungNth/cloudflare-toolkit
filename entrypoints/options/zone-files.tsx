@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DnsImportUnconfirmed, exportRecords, type CloudflareAccess, type Zone } from "@/lib/cloudflare";
 
-import { ErrorMessage, Field, formData, Modal, useAction } from "./controls";
+import { downloadFile, ErrorMessage, Field, formData, Modal, useAction } from "./controls";
 
 const menuItemClass = "block min-h-11 w-full cursor-pointer rounded-md px-3 text-left text-sm outline-none data-highlighted:bg-muted data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
@@ -21,12 +21,7 @@ export function ZoneFileActions({ zone, access, email, importDisabled, onImport,
 
   async function downloadZoneFile() {
     const file = await exportRecords(zone.id, access);
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${zone.name}.txt`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadFile(file, `${zone.name}.txt`);
   }
 
   return (
