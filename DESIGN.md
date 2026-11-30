@@ -460,6 +460,10 @@ In **Add Cloudflare connection**, list **Account API Token** first and select it
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
 
+Place **Search DNS records** directly above the table. As the user types, show records in the open domain whose **Type**, **Name**, or **Content** contains the query. Trim surrounding whitespace, ignore letter case, and match the full field value even when the cell displays an ellipsis. Keep the query after edits and deletes, and update the results to reflect the change. Provide a clear button to show all records again. Start with an empty query when switching domains.
+
+If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
+
 Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
 
 Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use dark green for **Active**, dark amber for **Pending**, and the default text color for other statuses.
@@ -476,7 +480,7 @@ Offer **Import and Export** on the DNS Records page for the open domain. In the 
 
 **Export** downloads the full Cloudflare zone file as `<domain>.txt`, regardless of row selection. For **Import**, let the user choose a zone file and review **Proxy imported DNS records**, selected by default, before submitting. A record's explicit `cf-proxied` tag takes precedence over this choice. After import, refresh the table and show the parsed and added counts when Cloudflare returns them.
 
-Use a header checkbox to select all records in the open domain and show its indeterminate state when only some records are selected. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
+Use a header checkbox to select all records shown by the current search. Show its indeterminate state when only some of those records are selected. When the query changes, keep the checkmarks on records still shown and deselect any records the search hides. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
 
 Start the bulk edit dialog with a switch showing the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and two labeled cloud icons so the user can explicitly choose **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
 

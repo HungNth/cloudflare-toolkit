@@ -743,7 +743,7 @@ async function setRowSelected(tab, ariaLabel, checked, index = 0) {
 
 async function headerCheckboxState(tab) {
   return evaluate(tab.id, `(() => {
-    const input = document.querySelector('input[aria-label="Select all DNS records"]');
+    const input = document.querySelector('table thead input[type="checkbox"]');
     return input ? { checked: input.checked, indeterminate: input.indeterminate } : null;
   })()`);
 }
@@ -1248,6 +1248,101 @@ async function exerciseBulkDelete(tab) {
   await see(tab, unproxiableA.name, "table");
   assert.deepEqual(zoneRecords.get(zoneA.id).map(({ id }) => id), ["original", "cname-proxied", "a-unproxiable"]);
   console.log("Bulk delete covers mixed types, typed DELETE confirmation, cancel, rejections, reload recovery, and exact batch deletes");
+}
+
+async function exerciseRecordSearch(tab) {
+  const txt = {
+    id: "search-txt", type: "TXT", name: "verify.group.example.test",
+    content: `"${"x".repeat(160)} tail-marker"`, ttl: 60,
+  };
+  const a = { ...original, name: "shared.group.example.test" };
+  const certificate = { ...caa, name: a.name };
+  zoneRecords.set(zoneA.id, [a, proxiedCname, certificate, txt]);
+  await click(tab, "Back to domains");
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, txt.name, "table");
+  const rowNames = () => evaluate(tab.id, '[...document.querySelectorAll("table tbody tr")].map(row => row.cells[2].textContent)');
+  const allNames = [a.name, proxiedCname.name, certificate.name, txt.name];
+  const input = 'input[name="recordSearch"]';
+
+  assert.equal(await evaluate(tab.id, `document.querySelector('${input}')?.labels[0].textContent.trim()`), "Search DNS records");
+  for (const [query, names] of [
+    ["  cAa  ", [certificate.name]],
+    ["SHARED.group", [a.name, certificate.name]],
+    [" TAIL-marker ", [txt.name]],
+    ["ISSUER.TEST", [certificate.name]],
+    ["   ", allNames],
+  ]) {
+    await fill(tab, "recordSearch", query);
+    assert.deepEqual(await rowNames(), names, query);
+  }
+  await fill(tab, "recordSearch", "missing record");
+  await see(tab, "No matching DNS records");
+  assert.deepEqual(await rowNames(), []);
+  await click(tab, "Clear search");
+  assert.deepEqual(await rowNames(), allNames);
+  assert.equal(await evaluate(tab.id, `document.activeElement.matches('${input}')`), true);
+
+  await fill(tab, "recordSearch", "group");
+  const selectMatches = "Select all matching DNS records";
+  await setRowSelected(tab, selectMatches, true);
+  await see(tab, "Edit 1 record");
+  await see(tab, "Delete 3 records");
+  await setRowSelected(tab, selectMatches, false);
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: false });
+  await setRowSelected(tab, selectMatches, true);
+  await fill(tab, "recordSearch", "shared.group");
+  await see(tab, "Delete 2 records");
+  assert.deepEqual(await headerCheckboxState(tab), { checked: true, indeterminate: false });
+  await fill(tab, "recordSearch", "group");
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: true });
+  await click(tab, "Clear search");
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: true });
+  assert.deepEqual(await evaluate(tab.id, '[...document.querySelectorAll("tbody input:checked")].map(input => input.ariaLabel)'), [
+    `Select A ${a.name}`, `Select CAA ${certificate.name}`,
+  ]);
+  await fill(tab, "recordSearch", "group");
+  const confirmation = '[role="alertdialog"]';
+  await click(tab, "Delete 2 records");
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 2 records", confirmation)}.length`), 0);
+  await fill(tab, "confirmation", "DELETE");
+  await click(tab, "Delete 2 records", confirmation);
+  await see(tab, "Deleted 2 DNS records.");
+  assert.deepEqual(writes().at(-1).body, { deletes: [{ id: a.id }, { id: certificate.id }] });
+  assert.deepEqual(await rowNames(), [txt.name]);
+  await click(tab, "Clear search");
+  assert.deepEqual(await rowNames(), [proxiedCname.name, txt.name]);
+
+  await fill(tab, "recordSearch", " Tail-Marker ");
+  await setRowSelected(tab, `Select TXT ${txt.name}`, true);
+  await evaluate(tab.id, `${buttons(`Edit TXT ${txt.name}`)}[0].focus()`);
+  await pressKey(tab.id, "Enter", 13);
+  await fill(tab, "content", "replacement text");
+  await click(tab, "Save record", '[role="dialog"]');
+  await see(tab, "No matching DNS records");
+  assert.equal(await evaluate(tab.id, `document.querySelector('${input}').value`), " Tail-Marker ");
+  await eventually("focus returns to DNS record search", () => evaluate(tab.id, `document.activeElement.matches('${input}')`));
+
+  await fill(tab, "recordSearch", "verify.group");
+  assert.deepEqual(await rowNames(), [txt.name]);
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: false });
+  await see(tab, "replacement text", "table");
+  await click(tab, `Delete TXT ${txt.name}`);
+  await click(tab, "Delete record", confirmation);
+  await see(tab, "No matching DNS records");
+  assert.equal(await evaluate(tab.id, `document.querySelector('${input}').value`), "verify.group");
+  assert.equal(writes().at(-1).pathname, `/client/v4/zones/${zoneA.id}/dns_records/${txt.id}`);
+  await click(tab, "Clear search");
+  assert.deepEqual(await rowNames(), [proxiedCname.name]);
+
+  await click(tab, "Back to domains");
+  await click(tab, zoneEmpty.name);
+  await see(tab, "No DNS records in this domain");
+  await fill(tab, "recordSearch", "TXT");
+  await see(tab, "No DNS records in this domain");
+  assert.equal(await evaluate(tab.id, 'document.body.textContent.includes("No matching DNS records")'), false);
+  console.log("DNS record search matches Type, Name and full Content across pages, scopes checked IDs, and stays active after edits and deletes");
 }
 
 async function domainRows(tab) {
@@ -2093,6 +2188,7 @@ async function exerciseDashboard(output, url) {
   await exerciseCompactRecords(first);
   await exerciseBulkProxy(first);
   await exerciseBulkDelete(first);
+  await exerciseRecordSearch(first);
   zoneRecords.set(zoneA.id, [original, similar, caa]);
   await click(first, "Back to domains");
   await exerciseRecordsNavigation(url);

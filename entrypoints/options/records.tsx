@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,14 @@ type RecordDialog =
 
 function editable(record: DnsRecord): record is EditableRecord {
   return editableTypes.some((type) => type === record.type);
+}
+
+function recordContent(record: DnsRecord) {
+  return record.content ?? (record.data ? JSON.stringify(record.data) : undefined);
+}
+
+function matchesRecordSearch(record: DnsRecord, term: string) {
+  return [record.type, record.name, recordContent(record)].some((value) => value?.toLowerCase().includes(term));
 }
 
 function RecordCell({ field, text, id }: { field: "name" | "content"; text: string; id: string }) {
@@ -109,10 +117,13 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
   const [reloadRequired, setReloadRequired] = useState<"batch" | "import">();
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dialog, setDialog] = useState<RecordDialog>();
   const title = useRef<HTMLHeadingElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const editFocusTarget = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => { title.current?.focus(); }, []);
 
@@ -123,12 +134,6 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       (result) => {
         if (!current) return;
         setRecords(result);
-        setSelectedIds((prior) => {
-          if (!prior.size) return prior;
-          const present = new Set(result.map(({ id }) => id));
-          const next = new Set([...prior].filter((id) => present.has(id)));
-          return next.size === prior.size ? prior : next;
-        });
         setReloadRequired(undefined);
         setReadError("");
         setLoading(false);
@@ -142,12 +147,17 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
     return () => { current = false; };
   }, [sessionId, connection.id, zone.id, attempt]);
 
-  const selectedRecords = records?.filter(({ id }) => selectedIds.has(id)) ?? [];
+  const term = query.trim().toLowerCase();
+  const matchingRecords = (term ? records?.filter((record) => matchesRecordSearch(record, term)) : records) ?? [];
+  const selectedRecords = matchingRecords.filter(({ id }) => selectedIds.has(id));
+  if (records && selectedRecords.length < selectedIds.size) {
+    setSelectedIds(new Set(selectedRecords.map(({ id }) => id)));
+  }
   const eligibleRecords = selectedRecords.filter(proxyEligible);
-  const allSelected = Boolean(records?.length) && selectedRecords.length === records?.length;
+  const allSelected = matchingRecords.length > 0 && selectedRecords.length === matchingRecords.length;
   const partiallySelected = selectedRecords.length > 0 && !allSelected;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = partiallySelected;
   }, [partiallySelected]);
 
@@ -160,7 +170,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
 
   function toggleAll(checked: boolean) {
     setNotice("");
-    setSelectedIds(checked && records ? new Set(records.map(({ id }) => id)) : new Set());
+    setSelectedIds(checked ? new Set(matchingRecords.map(({ id }) => id)) : new Set());
   }
 
   function toggleRecord(recordId: string, checked: boolean) {
@@ -183,6 +193,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
     }
     const recordId = existing?.id;
     const record = await saveRecord(zone.id, accessConnection(sessionId, connection.id), changes, recordId);
+    if (recordId && term && !matchesRecordSearch(record, term)) editFocusTarget.current = searchRef.current;
     setRecords((prior) => recordId
       ? prior?.map((existing) => existing.id === recordId ? record : existing)
       : [...(prior ?? []), record]);
@@ -196,12 +207,6 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       throw new Error(`${connection.email} · ${errorMessage(error)}`);
     }
     setRecords((prior) => prior?.filter(({ id }) => id !== recordId));
-    setSelectedIds((prior) => {
-      if (!prior.has(recordId)) return prior;
-      const next = new Set(prior);
-      next.delete(recordId);
-      return next;
-    });
     setDialog(undefined);
   }
 
@@ -258,6 +263,18 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
           onDelete={() => { setNotice(""); setDialog({ action: "bulk-delete" }); }} />
       )}
       {records && (
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1 sm:max-w-80">
+            <Field ref={searchRef} label="Search DNS records" name="recordSearch" autoComplete="off"
+              value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+          </div>
+          {query && <Button type="button" variant="outline" onClick={() => {
+            setQuery("");
+            searchRef.current?.focus();
+          }}>Clear search</Button>}
+        </div>
+      )}
+      {records && (
         <div role="region" aria-label="DNS Records table" tabIndex={0}
           className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <table aria-label={`DNS records for ${zone.name}`} className="w-full min-w-[70rem] table-fixed text-left text-sm">
@@ -275,8 +292,8 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
               <tr>
                 <th scope="col" className="px-2 py-1">
                   <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
-                    <input ref={selectAllRef} type="checkbox" aria-label="Select all DNS records"
-                      checked={allSelected} disabled={!records.length || loading}
+                    <input ref={selectAllRef} type="checkbox" aria-label={term ? "Select all matching DNS records" : "Select all DNS records"}
+                      checked={allSelected} disabled={!matchingRecords.length || loading}
                       className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       onChange={(event) => toggleAll(event.currentTarget.checked)} />
                   </label>
@@ -287,7 +304,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {records.map((record) => (
+              {matchingRecords.map((record) => (
                 <tr key={record.id}>
                   <td className="px-2 py-1">
                     <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
@@ -301,7 +318,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   <th scope="row" className="px-4 py-1 font-medium whitespace-nowrap">{record.type}</th>
                   <RecordCell field="name" id={`record-name-${record.id}`} text={record.name} />
                   <RecordCell field="content" id={`record-content-${record.id}`}
-                    text={record.content ?? (record.data ? JSON.stringify(record.data) : "–")} />
+                    text={recordContent(record) ?? "–"} />
                   <td className="px-4 py-3 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
                   <td className="px-4 py-3">{record.priority ?? "–"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
@@ -325,6 +342,11 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
           </table>
           {!records.length && <p className="p-4 text-sm text-muted-foreground">No DNS records in this domain.</p>}
         </div>
+      )}
+      {records && (
+        <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+          {records.length > 0 && !matchingRecords.length && "No matching DNS records"}
+        </p>
       )}
       {dialog?.action === "bulk-edit" && (
         <BulkProxyDialog zone={zone} accountLabel={accountLabel} email={connection.email} selectedCount={selectedRecords.length}
@@ -366,6 +388,11 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       )}
       {dialog && (dialog.action === "add" || dialog.action === "edit") && (
         <RecordForm zone={zone} accountLabel={accountLabel} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
+          finalFocus={dialog.action === "edit" ? () => {
+            const target = editFocusTarget.current;
+            editFocusTarget.current = null;
+            return target ?? true;
+          } : undefined}
           dismiss={() => setDialog(undefined)} save={save} />
       )}
       {dialog?.action === "import" && (
@@ -392,13 +419,14 @@ const valueLabel: Record<EditableType, string> = {
   TXT: "Text",
 };
 
-function RecordForm({ zone, accountLabel, email, record, dismiss, save }: {
+function RecordForm({ zone, accountLabel, email, record, dismiss, save, finalFocus }: {
   zone: Zone;
   accountLabel: string;
   email: string;
   record?: EditableRecord;
   dismiss: () => void;
   save: (fields: RecordFields, record?: EditableRecord) => Promise<void>;
+  finalFocus?: ComponentProps<typeof Modal>["finalFocus"];
 }) {
   const [type, setType] = useState<EditableType>(record?.type ?? "A");
   const [proxied, setProxied] = useState(record?.proxied ?? false);
@@ -407,7 +435,7 @@ function RecordForm({ zone, accountLabel, email, record, dismiss, save }: {
 
   return (
     <Modal title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${accountLabel} · ${email}`}
-      dismiss={dismiss} busy={busy} disablePointerDismissal>
+      dismiss={dismiss} busy={busy} disablePointerDismissal finalFocus={finalFocus}>
       <form className="grid gap-4" onSubmit={(event) => {
         const data = formData(event);
         void run(async () => {

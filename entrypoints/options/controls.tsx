@@ -54,19 +54,20 @@ export function useAction() {
   return { busy, error, run };
 }
 
-export function Modal({ title, description, dismiss, children, busy, disablePointerDismissal }: {
+export function Modal({ title, description, dismiss, children, busy, disablePointerDismissal, finalFocus }: {
   title: string;
   description: string;
   dismiss: () => void;
   children: ReactNode;
   busy?: boolean;
   disablePointerDismissal?: boolean;
+  finalFocus?: ComponentProps<typeof Dialog.Popup>["finalFocus"];
 }) {
   return (
     <Dialog.Root open disablePointerDismissal={disablePointerDismissal} onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className={panel}>
+        <Dialog.Popup className={panel} finalFocus={finalFocus}>
           <Dialog.Title className="text-xl font-semibold">{title}</Dialog.Title>
           <Dialog.Description className="text-sm text-muted-foreground">{description}</Dialog.Description>
           {children}
