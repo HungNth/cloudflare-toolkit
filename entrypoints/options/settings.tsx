@@ -2,14 +2,17 @@ import { type RefObject, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { isThemePreference, themeLabels, type Theme } from "@/lib/theme";
-import { exportBackup } from "@/lib/vault";
+import { exportBackup, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
 
-import { downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { RestoreBackupForm } from "./restore-backup";
 
 export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string }) {
   const { busy, error, run } = useAction();
   const [exporting, setExporting] = useState(false);
+  const [restore, setRestore] = useState<"choose" | BackupReplacement>();
   const exportButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="grid gap-5">
@@ -33,10 +36,46 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
         </div>
         <div className="flex flex-wrap gap-2">
           <Button ref={exportButton} type="button" variant="outline" onClick={() => setExporting(true)}>Export backup</Button>
+          <Button ref={restoreButton} type="button" variant="outline" onClick={() => setRestore("choose")}>Restore from backup</Button>
         </div>
       </section>
       {exporting && <ExportBackupForm sessionId={sessionId} dismiss={() => setExporting(false)} finalFocus={exportButton} />}
+      {restore === "choose" ? (
+        <RestoreBackupForm description="Choose an encrypted Toolkit backup and enter its Vault password to preview the replacement."
+          dismiss={() => setRestore(undefined)} finalFocus={restoreButton} actionLabel="Preview restore" busyLabel="Opening backup…"
+          restore={async (file, password) => setRestore(await previewBackupReplacement(sessionId, file, password))} />
+      ) : restore && (
+        <ReplaceBackupForm backup={restore} dismiss={() => setRestore(undefined)} finalFocus={restoreButton} />
+      )}
     </div>
+  );
+}
+
+function ReplaceBackupForm({ backup, dismiss, finalFocus }: {
+  backup: BackupReplacement;
+  dismiss: () => void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  const { busy, error, run } = useAction();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const existing = `${backup.existing} saved connection${backup.existing === 1 ? "" : "s"}`;
+  const incoming = `${backup.incoming} connection${backup.incoming === 1 ? "" : "s"}`;
+  return (
+    <AlertModal title="Replace this Vault?" dismiss={dismiss} busy={busy} initialFocus={cancel} finalFocus={finalFocus}
+      description={`Replace ${existing} and restore ${incoming}. The backup’s theme and domain sort preferences will also be restored. All dashboard tabs will return to Domains and lose unsaved edits and selections.`}>
+      <form className="grid gap-4" onSubmit={(event) => {
+        const password = String(formData(event).get("destinationPassword"));
+        if (busy) return;
+        void run(() => backup.confirm(password));
+      }}>
+        <Field label="Current Vault password" name="destinationPassword" type="password" autoComplete="current-password" disabled={busy} required />
+        {error && <ErrorMessage message={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button ref={cancel} type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+          <Button type="submit" variant="destructive" disabled={busy}>{busy ? "Restoring…" : "Replace vault"}</Button>
+        </div>
+      </form>
+    </AlertModal>
   );
 }
 

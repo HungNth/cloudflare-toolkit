@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 
 import { ErrorMessage, Field, formData, Modal, useAction } from "./controls";
 
-export function RestoreBackupForm({ description, dismiss, finalFocus, restore }: {
+export function RestoreBackupForm({ description, dismiss, finalFocus, restore, actionLabel = "Restore backup", busyLabel = "Restoring…" }: {
   description: string;
   dismiss: () => void;
   finalFocus: RefObject<HTMLButtonElement | null>;
   restore: (file: File, password: string) => Promise<void>;
+  actionLabel?: string;
+  busyLabel?: string;
 }) {
   const { busy, error, run } = useAction();
   return (
@@ -29,7 +31,7 @@ export function RestoreBackupForm({ description, dismiss, finalFocus, restore }:
         {error && <ErrorMessage message={error} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-          <Button type="submit" disabled={busy}>{busy ? "Restoring…" : "Restore backup"}</Button>
+          <Button type="submit" disabled={busy}>{busy ? busyLabel : actionLabel}</Button>
         </div>
       </form>
     </Modal>

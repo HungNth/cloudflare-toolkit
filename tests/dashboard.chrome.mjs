@@ -2079,16 +2079,16 @@ async function chooseToolkitBackup(tab, path) {
   await send("DOM.setFileInputFiles", { nodeId, files: [path] }, tab.id);
 }
 
+async function restartWithExtension(output, url, userDataDir) {
+  await chrome.close();
+  chrome = startChrome(userDataDir);
+  const { id } = await send("Extensions.loadUnpacked", { path: output });
+  assert(url.startsWith(`chrome-extension://${id}/`));
+}
+
 async function exerciseFreshBackupRestore(output, url, backupPath) {
   const userDataDir = resolve(profile, "fresh-restore-profile");
-  async function restartChrome() {
-    await chrome.close();
-    chrome = startChrome(userDataDir);
-    const { id } = await send("Extensions.loadUnpacked", { path: output });
-    assert(url.startsWith(`chrome-extension://${id}/`));
-  }
-
-  await restartChrome();
+  await restartWithExtension(output, url, userDataDir);
   const first = await openDashboard(url);
   const second = await openDashboard(`${url}#settings`);
   for (const tab of [first, second]) await see(tab, "Set up your vault", "h1");
@@ -2186,7 +2186,7 @@ async function exerciseFreshBackupRestore(output, url, backupPath) {
     await click(first, "Back to domains");
   }
 
-  await restartChrome();
+  await restartWithExtension(output, url, userDataDir);
   const restarted = await openDashboard(url);
   await see(restarted, "Unlock your vault", "h1");
   await fill(restarted, "password", password);
@@ -2260,6 +2260,132 @@ async function emulateAppearance(tab, appearance) {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: appearance }] }, tab.id);
   await eventually(`system appearance is ${appearance}`, () => evaluate(tab.id,
     `matchMedia(${JSON.stringify(`(prefers-color-scheme: ${appearance})`)}).matches`));
+}
+
+async function exerciseReplaceBackup(output, url, path) {
+  const dialog = '[role="dialog"]';
+  const confirm = '[role="alertdialog"]';
+  const destinationPassword = "different destination vault password";
+  const destinationEmail = "destination@example.test";
+  const damagedPath = resolve(profile, "tampered-toolkit-backup.json");
+  const damaged = JSON.parse(readFileSync(path, "utf8"));
+  damaged.ciphertext = (damaged.ciphertext.startsWith("A") ? "B" : "A") + damaged.ciphertext.slice(1);
+  writeFileSync(damagedPath, JSON.stringify(damaged));
+
+  const userDataDir = resolve(profile, "replace-restore-profile");
+  await restartWithExtension(output, url, userDataDir);
+  const editor = await openDashboard(url);
+  await see(editor, "Set up your vault", "h1");
+  await fill(editor, "password", destinationPassword);
+  await fill(editor, "confirmation", destinationPassword);
+  await click(editor, "Create vault");
+  await connect(editor, destinationEmail, replacementToken);
+  await selectOption(editor, "sort", "account");
+  const settings = await openDashboard(url);
+  await click(settings, "Settings");
+  await selectOption(settings, "theme", "light");
+  await see(editor, destinationEmail, "table");
+  await click(editor, zoneA.name);
+  await see(editor, "CAA", "table");
+  await setRowSelected(editor, `Select A ${original.name}`, true);
+  await click(editor, "Edit A www.example.test");
+  await fill(editor, "content", "192.0.2.212");
+  await send("Target.activateTarget", { targetId: settings.targetId });
+  const beforeWrites = writes().length;
+  const editorLocation = await evaluate(editor.id, "location.href");
+  const previousSession = await evaluate(editor.id, "history.state.dashboardSession");
+
+  async function preview(file, sourcePassword) {
+    await click(settings, "Restore from backup");
+    await see(settings, "Restore from backup", `${dialog} h2`);
+    await chooseToolkitBackup(settings, file);
+    await fill(settings, "backupPassword", sourcePassword);
+    await click(settings, "Preview restore", dialog);
+  }
+
+  async function stillEditing() {
+    assert.equal(await evaluate(editor.id, "location.href"), editorLocation);
+    assert.equal(await evaluate(editor.id, "history.state.dashboardSession"), previousSession);
+    assert.equal(await evaluate(editor.id, 'document.querySelector(\'input[name="content"]\')?.value'), "192.0.2.212");
+    assert.equal(await evaluate(editor.id, 'document.querySelectorAll("tbody input:checked").length'), 1);
+    assert.equal(await evaluate(editor.id, "document.documentElement.dataset.theme"), "light");
+    assert.equal(writes().length, beforeWrites);
+  }
+
+  await preview(path, "wrong backup password");
+  await see(settings, "password", `${dialog} [role="alert"]`);
+  await stillEditing();
+  await click(settings, "Cancel", dialog);
+  await preview(damagedPath, password);
+  await see(settings, "backup", `${dialog} [role="alert"]`);
+  await stillEditing();
+  await click(settings, "Cancel", dialog);
+
+  await preview(path, password);
+  await see(settings, "Replace 1 saved connection", confirm);
+  await see(settings, "restore 2 connections", confirm);
+  await see(settings, "All dashboard tabs will return to Domains and lose unsaved edits and selections.", confirm);
+  await eventually("Cancel receives focus", () => evaluate(settings.id, 'document.activeElement?.textContent.trim() === "Cancel"'));
+  await click(settings, "Cancel", confirm);
+  await stillEditing();
+  await click(settings, "Connections");
+  await see(settings, destinationEmail, "main");
+  await click(settings, "Domains");
+  await eventually("destination sort preserved", () => evaluate(settings.id, 'document.querySelector(\'select[name="sort"]\')?.value === "account"'));
+  await click(settings, "Settings");
+
+  await preview(path, password);
+  await fill(settings, "destinationPassword", "incorrect destination password");
+  await click(settings, "Replace vault", confirm);
+  await see(settings, "Incorrect vault password.", `${confirm} [role="alert"]`);
+  await stillEditing();
+
+  const originalStore = await evaluate(settings.id, "chrome.storage.local.get(null)");
+  await evaluate(settings.id, `(async () => {
+    const local = chrome.storage.local;
+    const free = local.QUOTA_BYTES - await local.getBytesInUse(null);
+    await local.set({ padding: "x".repeat(free - "padding".length - 2) });
+  })()`);
+  await fill(settings, "destinationPassword", destinationPassword);
+  await click(settings, "Replace vault", confirm);
+  await see(settings, "Could not restore the backup.", `${confirm} [role="alert"]`);
+  await stillEditing();
+  await evaluate(settings.id, 'chrome.storage.local.remove("padding")');
+  assert.deepEqual(await evaluate(settings.id, "chrome.storage.local.get(null)"), originalStore);
+
+  const beforeRestore = requests.length;
+  await click(settings, "Replace vault", confirm);
+  for (const tab of [settings, editor]) {
+    await see(tab, "Domains", "h1");
+    await see(tab, firstEmail, "table");
+    await see(tab, secondEmail, "table");
+    await eventually("restored theme and domain sort", () => evaluate(tab.id,
+      'document.documentElement.dataset.theme === "dark" && document.querySelector(\'select[name="sort"]\')?.value === "email"'));
+    assert.notEqual(await evaluate(tab.id, "history.state.dashboardSession"), previousSession);
+    assert.equal(await evaluate(tab.id, "location.href"), url);
+    assert.equal(await evaluate(tab.id, `document.querySelector('${dialog}, ${confirm}')`), null);
+    assert.equal(await evaluate(tab.id, `document.body.textContent.includes(${JSON.stringify(destinationEmail)})`), false);
+  }
+  assert.equal(writes().length, beforeWrites);
+  assert(requests.slice(beforeRestore).some(({ token }) => token === secondToken));
+  await send("Target.activateTarget", { targetId: editor.targetId });
+  await click(editor, zoneA.name);
+  await click(editor, secondEmail, dialog);
+  await see(editor, "CAA", "table");
+  assert.equal(await evaluate(editor.id, 'document.querySelectorAll("tbody input:checked").length'), 0);
+
+  await restartWithExtension(output, url, userDataDir);
+  const restarted = await openDashboard(url);
+  await see(restarted, "Unlock your vault", "h1");
+  await fill(restarted, "password", password);
+  await click(restarted, "Unlock vault");
+  await see(restarted, "Incorrect vault password.", '[role="alert"]');
+  await fill(restarted, "password", destinationPassword);
+  await click(restarted, "Unlock vault");
+  await see(restarted, secondEmail, "table");
+  await click(restarted, "Lock vault");
+  await see(restarted, "Unlock your vault", "h1");
+  console.log("existing Toolkit backup restore: two passwords, two tabs, cancellation, tampering, quota failure and restart");
 }
 
 function luminance(color) {
@@ -2919,7 +3045,9 @@ try {
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
   const freshRestoreOnly = process.argv.includes("--fresh-restore");
-  for (const method of freshRestoreOnly ? [] : ['mouse', 'keyboard']) {
+  const replaceRestoreOnly = process.argv.includes("--replace-restore");
+  const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
+  for (const method of restoreOnly ? [] : ['mouse', 'keyboard']) {
     const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
     if (options) {
       await see(options, 'Set up your vault', 'h1');
@@ -3016,10 +3144,11 @@ try {
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
   }
-  const backupPath = freshRestoreOnly
+  const backupPath = restoreOnly
     ? await createToolkitBackupFixture(dashboardUrl)
     : await exerciseDashboard(output, dashboardUrl, popupUrl);
-  await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
+  if (!restoreOnly || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
+  if (!restoreOnly || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

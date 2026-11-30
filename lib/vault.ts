@@ -16,6 +16,7 @@ interface EncryptedVault {
   salt: string;
   iv: string;
   ciphertext: string;
+  restoreRevision?: string;
 }
 
 interface UnlockSession {
@@ -71,8 +72,10 @@ async function decryptBytes(iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
-async function save(salt: string, key: string, credentials: Credential[]) {
-  await browser.storage.local.set({ [vaultKey]: await encrypt(salt, key, credentials) });
+async function save(vault: Pick<EncryptedVault, "salt" | "restoreRevision">, key: string, credentials: Credential[]) {
+  const encrypted = await encrypt(vault.salt, key, credentials);
+  if (vault.restoreRevision) encrypted.restoreRevision = vault.restoreRevision;
+  await browser.storage.local.set({ [vaultKey]: encrypted });
 }
 
 async function decryptVault(vault: EncryptedVault, key: string): Promise<Credential[]> {
@@ -107,10 +110,16 @@ function exclusive<T>(action: () => Promise<T>): Promise<T> {
   return navigator.locks.request(vaultKey, action);
 }
 
+function effectiveSessionId(vault: EncryptedVault, unlock: UnlockSession) {
+  return vault.restoreRevision ? `${unlock.id}:${vault.restoreRevision}` : unlock.id;
+}
+
 async function requireUnlockedVault(sessionId: string) {
   const vault = await storedVault();
   const unlock = await session(vault);
-  if (!vault || unlock?.id !== sessionId) throw new Error("Unlock the vault to continue.");
+  if (!vault || !unlock || effectiveSessionId(vault, unlock) !== sessionId) {
+    throw new Error("Unlock the vault to continue.");
+  }
   return { vault, unlock };
 }
 
@@ -128,7 +137,7 @@ export function readVault(): Promise<VaultState> {
     const credentials = await decryptVault(vault, unlock.key);
     return {
       status: "unlocked",
-      sessionId: unlock.id,
+      sessionId: effectiveSessionId(vault, unlock),
       connections: credentials.map(({ id, email, accountToken }) => ({ id, email, accountToken })),
     };
   });
@@ -151,7 +160,7 @@ export function openVault(password: string, create: boolean) {
     const salt = vault?.salt ?? crypto.getRandomValues(new Uint8Array(16)).toBase64();
     const key = vault ? (await verifyPassword(vault, password)).key : await passwordKey(password, Uint8Array.fromBase64(salt));
     if (await session(vault)) return;
-    if (!vault) await save(salt, key, []);
+    if (!vault) await save({ salt }, key, []);
     await startSession(salt, key);
   });
 }
@@ -229,17 +238,21 @@ async function readBackup(file: File, password: string): Promise<BackupPayload> 
   return { connections: payload.connections, theme: payload.theme, domainSort: payload.domainSort };
 }
 
+function saveRestoredVault(vault: EncryptedVault, { theme, domainSort }: BackupPayload) {
+  return browser.storage.local.set({ [vaultKey]: vault, [themePreferenceKey]: theme, [domainSortKey]: domainSort });
+}
+
 export async function restoreNewVault(file: File, password: string) {
-  const { connections, theme, domainSort } = await readBackup(file, password);
+  const backup = await readBackup(file, password);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await passwordKey(password, salt);
-  const vault = await encrypt(salt.toBase64(), key, connections);
+  const vault = await encrypt(salt.toBase64(), key, backup.connections);
   return exclusive(async () => {
     if (await storedVault()) throw new Error("The vault changed in another tab. Try again.");
     // The staged session only unlocks the vault once its salt is committed.
     await startSession(vault.salt, key);
     try {
-      await browser.storage.local.set({ [vaultKey]: vault, [themePreferenceKey]: theme, [domainSortKey]: domainSort });
+      await saveRestoredVault(vault, backup);
     } catch {
       await browser.storage.session.remove(sessionKey).catch(() => {});
       throw new Error("Could not save the restored Vault. Try again.");
@@ -247,9 +260,42 @@ export async function restoreNewVault(file: File, password: string) {
   });
 }
 
+export async function previewBackupReplacement(sessionId: string, file: File, password: string) {
+  const [backup, { vault: { ciphertext }, credentials }] = await Promise.all([
+    readBackup(file, password),
+    exclusive(() => requireVault(sessionId)),
+  ]);
+
+  return {
+    existing: credentials.length,
+    incoming: backup.connections.length,
+    confirm: (password: string) => exclusive(async () => {
+      const { vault } = await requireUnlockedVault(sessionId);
+      if (vault.ciphertext !== ciphertext) {
+        throw new Error("Connections changed in another tab. Cancel and preview the backup again.");
+      }
+      const { key } = await verifyPassword(vault, password);
+      const replacement = await encrypt(vault.salt, key, backup.connections);
+      // Tie session invalidation to the same commit as the restored data.
+      replacement.restoreRevision = crypto.randomUUID();
+      try {
+        await saveRestoredVault(replacement, backup);
+      } catch {
+        throw new Error("Could not restore the backup. Try again.");
+      }
+    }),
+  };
+}
+
+export type BackupReplacement = Awaited<ReturnType<typeof previewBackupReplacement>>;
+
 export function lockVault(sessionId: string) {
   return exclusive(async () => {
-    if ((await session(await storedVault()))?.id === sessionId) await browser.storage.session.remove(sessionKey);
+    const vault = await storedVault();
+    const unlock = await session(vault);
+    if (vault && unlock && effectiveSessionId(vault, unlock) === sessionId) {
+      await browser.storage.session.remove(sessionKey);
+    }
   });
 }
 
@@ -267,7 +313,7 @@ export function storeConnection(sessionId: string, credential: Omit<Credential, 
       throw new Error("This connection changed in another tab.");
     }
     const next = { ...credential, id: crypto.randomUUID() };
-    await save(vault.salt, unlock.key, replaceId
+    await save(vault, unlock.key, replaceId
       ? credentials.map((credential) => credential.id === replaceId ? next : credential)
       : [...credentials, next]);
   });
@@ -276,7 +322,7 @@ export function storeConnection(sessionId: string, credential: Omit<Credential, 
 export function removeConnection(sessionId: string, connectionId: string) {
   return exclusive(async () => {
     const { vault, unlock, credentials } = await requireVault(sessionId);
-    await save(vault.salt, unlock.key, credentials.filter(({ id }) => id !== connectionId));
+    await save(vault, unlock.key, credentials.filter(({ id }) => id !== connectionId));
   });
 }
 
@@ -287,14 +333,24 @@ export function accessConnection(sessionId: string, connectionId: string) {
 
 async function withConnection<T>(sessionId: string, connectionId: string, request: (token: string, signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController();
+  let activeVault: EncryptedVault | undefined;
   const onChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
     if (area === "session" && changes[sessionKey]) controller.abort();
+    if (area === "local" && changes[vaultKey] && activeVault) {
+      const change = changes[vaultKey];
+      const previous = change.oldValue as EncryptedVault | undefined;
+      const current = change.newValue as EncryptedVault | undefined;
+      if (previous?.restoreRevision === activeVault.restoreRevision && current?.restoreRevision !== activeVault.restoreRevision) {
+        controller.abort();
+      }
+    }
   };
   browser.storage.onChanged.addListener(onChanged);
   try {
     // Start the request while holding the lock, then let manual lock proceed during network I/O.
     const { response } = await exclusive(async () => {
-      const { credentials } = await requireVault(sessionId);
+      const { vault, credentials } = await requireVault(sessionId);
+      activeVault = vault;
       const credential = credentials.find(({ id }) => id === connectionId);
       if (!credential) throw new Error("This connection changed. Select a connection again.");
       const response = request(credential.token, controller.signal);

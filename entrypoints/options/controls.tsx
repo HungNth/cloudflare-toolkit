@@ -77,19 +77,20 @@ export function Modal({ title, description, dismiss, children, busy, disablePoin
   );
 }
 
-export function AlertModal({ title, description, dismiss, children, busy, initialFocus }: {
+export function AlertModal({ title, description, dismiss, children, busy, initialFocus, finalFocus }: {
   title: string;
   description: string;
   dismiss: () => void;
   children: ReactNode;
   busy?: boolean;
   initialFocus?: RefObject<HTMLButtonElement | null>;
+  finalFocus?: ComponentProps<typeof AlertDialog.Popup>["finalFocus"];
 }) {
   return (
     <AlertDialog.Root open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdrop} />
-        <AlertDialog.Popup className={panel} initialFocus={initialFocus}>
+        <AlertDialog.Popup className={panel} initialFocus={initialFocus} finalFocus={finalFocus}>
           <AlertDialog.Title className="text-xl font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description className="wrap-anywhere text-sm text-muted-foreground">{description}</AlertDialog.Description>
           {children}
