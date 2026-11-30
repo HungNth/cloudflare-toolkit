@@ -955,16 +955,47 @@ async function exerciseBulkProxy(tab) {
   await evaluate(tab.id, 'document.querySelector(\'input[aria-label="Select all DNS records"]\').click()');
   await click(tab, "Edit 3 records");
   const dialog = '[role="dialog"]';
-  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="proxyStatus"]\').value'), "mixed");
+  const proxySwitch = `${dialog} [role="switch"][aria-label="Proxy status"]`;
+  const choices = `${dialog} input[type="radio"]`;
+  const choiceClouds = `${dialog} label:has(input[type="radio"]) svg`;
+  async function expectSwitch(checked) {
+    await see(tab, checked ? "Proxied" : "DNS only", proxySwitch);
+    assert.equal(await evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)}).getAttribute("aria-checked")`), String(checked));
+    assert.equal(await evaluate(tab.id, `document.querySelectorAll(${JSON.stringify(choices)}).length`), 0);
+  }
+  await see(tab, "Mixed", dialog);
+  assert.deepEqual(await evaluate(tab.id, `[...document.querySelectorAll(${JSON.stringify(choices)})].map(choice => ({
+    label: choice.labels[0].textContent.trim(), checked: choice.checked,
+    cloud: Boolean(choice.labels[0].querySelector("svg")),
+  }))`), [
+    { label: "Proxied", checked: false, cloud: true },
+    { label: "DNS only", checked: false, cloud: true },
+  ]);
+  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)})`), null);
   assert.equal(await evaluate(tab.id, `${buttons("Save changes", dialog)}.length`), 0);
   const writesBeforeCancel = writes().length;
+  await clickElement(tab, choiceClouds, 1);
+  assert.equal(await evaluate(tab.id, `${buttons("Save changes", dialog)}.length`), 1);
   await click(tab, "Cancel", dialog);
   assert.equal(writes().length, writesBeforeCancel);
   assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 6);
 
   await click(tab, "Edit 3 records");
-  await selectOption(tab, "proxyStatus", "proxied");
+  await eventually("bulk proxy radio focused", () => evaluate(tab.id,
+    `document.activeElement?.matches(${JSON.stringify(choices)})`));
+  await pressKey(tab.id, "ArrowRight", 39);
+  assert.deepEqual(await evaluate(tab.id, `(() => {
+    const choice = document.activeElement;
+    const label = choice.labels[0];
+    const style = getComputedStyle(label);
+    return { choice: label.textContent.trim(), checked: choice.checked, focused: choice.matches(":focus-visible"),
+      width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
+  })()`), { choice: "DNS only", checked: true, focused: true,
+    width: "2px", offset: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+  await pressKey(tab.id, "ArrowLeft", 37);
   await see(tab, "Auto TTL", dialog);
+  assert.equal(writes().length, writesBeforeCancel);
   const writesBeforeProxy = writes().length;
   await click(tab, "Save changes", dialog);
   await eventually("bulk edit dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
@@ -989,8 +1020,9 @@ async function exerciseBulkProxy(tab) {
 
   await setRowSelected(tab, `Select A ${original.name}`, true, 0);
   await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
+  await setRowSelected(tab, `Select A ${unproxiableA.name}`, true);
   await click(tab, "Edit 2 records");
-  assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] select[name="proxyStatus"]\').value'), "proxied");
+  await expectSwitch(true);
   const writesBeforeNoop = writes().length;
   await click(tab, "Save changes", dialog);
   await eventually("unchanged bulk edit closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
@@ -999,7 +1031,8 @@ async function exerciseBulkProxy(tab) {
   await setRowSelected(tab, `Select A ${original.name}`, true, 0);
   await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
   await click(tab, "Edit 2 records");
-  await selectOption(tab, "proxyStatus", "dns_only");
+  await clickElement(tab, `${proxySwitch} svg`);
+  await expectSwitch(false);
 
   batchFailure = { status: 400, code: 9005 };
   await click(tab, "Save changes", dialog);
@@ -1030,9 +1063,31 @@ async function exerciseBulkProxy(tab) {
   assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === "original").proxied, false);
   assert.equal(await evaluate(tab.id, `${buttons("Edit 2 records")}.length`), 1);
 
-  await setRowSelected(tab, `Select A ${similar.name}`, false, 1);
+  await setRowSelected(tab, `Select CNAME ${proxiedCname.name}`, true);
+  await setRowSelected(tab, `Select A ${unproxiableA.name}`, true);
+  await click(tab, "Edit 3 records");
+  await see(tab, "Mixed", dialog);
+  const writesBeforeDnsOnly = writes().length;
+  await clickElement(tab, choiceClouds, 1);
+  await click(tab, "Save changes", dialog);
+  await see(tab, "Updated 1 DNS record.");
+  assert.equal(writes().length, writesBeforeDnsOnly + 1);
+  assert.deepEqual(writes().at(-1), {
+    method: "POST",
+    pathname: "/client/v4/zones/zone-a/dns_records/batch",
+    token: secondToken,
+    page: 1,
+    body: { patches: [{ id: proxiedCname.id, proxied: false }] },
+  });
+  assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === proxiedCname.id).ttl, proxiedCname.ttl);
+
+  await setRowSelected(tab, `Select A ${original.name}`, true, 0);
   await click(tab, "Edit 1 record");
-  await selectOption(tab, "proxyStatus", "proxied");
+  await expectSwitch(false);
+  await eventually("bulk proxy switch focused", () => evaluate(tab.id,
+    `document.activeElement?.matches(${JSON.stringify(proxySwitch)})`));
+  await pressKey(tab.id, " ", 32);
+  await expectSwitch(true);
   await click(tab, "Save changes", dialog);
   await see(tab, "Updated 1 DNS record.");
   console.log("Bulk selection across pages, Mixed/uniform Proxy edit, Auto TTL, no-op skip, rejections, and reload recovery");
