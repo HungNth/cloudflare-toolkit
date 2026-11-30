@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { CloudflareLogo } from "@/components/cloudflare-logo";
+import { useTheme } from "@/lib/theme";
 import { readVault, watchVault, type VaultState } from "@/lib/vault";
 import "@/styles/theme.css";
 
@@ -10,6 +11,7 @@ import { type DashboardRoute, type NavigateDashboard, restoreDashboardRoute, wri
 import { VaultScreen } from "./vault-screen";
 
 function App() {
+  const theme = useTheme();
   const [vault, setVault] = useState<VaultState>();
   const [failed, setFailed] = useState(false);
   const [route, setRoute] = useState<DashboardRoute>({ page: "domains" });
@@ -62,7 +64,7 @@ function App() {
       </header>
       {vault?.status === "unlocked"
         ? <Dashboard key={vault.sessionId} sessionId={vault.sessionId} connections={vault.connections}
-            route={route} navigate={navigate} />
+            route={route} navigate={navigate} theme={theme} />
         : vault
           ? <VaultScreen key={vault.status} create={vault.status === "new"} />
           : <main className="mx-auto max-w-screen-2xl p-8">

@@ -1761,8 +1761,12 @@ async function exerciseDomainCreation(tab, url) {
     assert.equal(label.text, status);
     assert(label.visible, `${status} should be visible with aria-expanded=${expanded}`);
     if (hovered) assert(label.hovered, `${status} trigger should be hovered`);
-    const statusColors = { Pending: "oklch(0.473 0.137 46.201)", Active: "oklch(0.448 0.119 151.328)" };
-    assert.equal(label.color, statusColors[status] ?? label.defaultColor, `${status} text color`);
+    if (status === "Pending" || status === "Active") {
+      assert.notEqual(label.color, label.defaultColor, `${status} should use a status color`);
+      await assertTextContrast(tab, `${disclosure} [role="status"] strong`, setup);
+    } else {
+      assert.equal(label.color, label.defaultColor, `${status} should use the default text color`);
+    }
   }
   await expectSetup(true, "Pending");
   await see(tab, nameservers[1], setup);
@@ -1795,7 +1799,8 @@ async function exerciseDomainCreation(tab, url) {
         name: `${i === index ? "Copied" : "Copy"} ${name}`,
         width: initialCopyButtons[i].width,
       })));
-    assert.equal(current[index].color, "oklch(0.448 0.119 151.328)");
+    assert.notEqual(current[index].color, initialCopyButtons[index].color);
+    await assertTextContrast(tab, `${copyButtons}[aria-label="Copied ${hostname}"] span`, setup);
     assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), hostname);
   }
 
@@ -2009,6 +2014,122 @@ async function exerciseDashboardNavigation(url) {
   assert.equal(await evaluate(connections.id, "location.href"), url);
   for (const tab of [connections, domains]) await send("Target.closeTarget", { targetId: tab.targetId });
   console.log("dashboard navigation: independent reload, Back and Forward, base URL and cross-tab lock");
+}
+
+async function exerciseSettingsNavigation(tab) {
+  assert.deepEqual(await evaluate(tab.id,
+    '[...document.querySelectorAll("nav a[href]")].map(link => link.textContent.trim())'),
+    ["Domains", "Connections", "Settings"]);
+  await click(tab, "Connections");
+  await see(tab, "Connections", "h1");
+  await click(tab, "Settings");
+  await see(tab, "Settings", "h1");
+  const loadedAt = await evaluate(tab.id, "performance.timeOrigin");
+  await send("Page.reload", {}, tab.id);
+  await eventually("Settings tab reloaded", () => evaluate(tab.id, `performance.timeOrigin !== ${loadedAt}`));
+  await see(tab, "Settings", "h1");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'nav [aria-current="page"]\').textContent.trim()'), "Settings");
+  await evaluate(tab.id, "history.back()");
+  await see(tab, "Connections", "h1");
+  await evaluate(tab.id, "history.forward()");
+  await see(tab, "Settings", "h1");
+  assert.deepEqual(await evaluate(tab.id, `Array.from(document.querySelectorAll('select[name="theme"] option'))
+    .map(option => [option.textContent, option.selected])`), [["System", true], ["Dark", false], ["Light", false]]);
+  await click(tab, "Domains");
+  console.log("Settings navigation: ordered links, reload, Back and Forward");
+}
+
+async function emulateAppearance(tab, appearance) {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: appearance }] }, tab.id);
+  await eventually(`system appearance is ${appearance}`, () => evaluate(tab.id,
+    `matchMedia(${JSON.stringify(`(prefers-color-scheme: ${appearance})`)}).matches`));
+}
+
+function luminance(color) {
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  assert(channels, `Expected a solid RGB color, got ${color}`);
+  const linear = channels.slice(1).map((value) => {
+    const channel = Number(value) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(first, second) {
+  const [darker, lighter] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+async function expectAppearance(tab, appearance) {
+  await eventually(`${appearance} Toolkit canvas`, async () => {
+    const colors = await evaluate(tab.id, `(() => {
+      const header = document.querySelector('header');
+      if (!header) return null;
+      const style = getComputedStyle(header);
+      return [style.color, style.backgroundColor];
+    })()`);
+    return colors && (luminance(colors[1]) < 0.2 ? "dark" : "light") === appearance && contrast(...colors) >= 4.5;
+  });
+}
+
+async function assertTextContrast(tab, selector, backgroundSelector) {
+  const colors = await evaluate(tab.id, `[
+    getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color,
+    getComputedStyle(document.querySelector(${JSON.stringify(backgroundSelector)})).backgroundColor,
+  ]`);
+  assert(contrast(...colors) >= 4.5, `${selector} text must stay readable: ${colors.join(" on ")}`);
+}
+
+async function exerciseThemes(settings, url, popupUrl) {
+  const popup = await openDashboard(popupUrl);
+  const records = await openDashboard(url);
+  const tabs = [settings, popup, records];
+  const dialog = '[role="dialog"]';
+  const proxyLabel = 'tbody tr:has(input:checked) td:nth-last-child(2) span';
+  for (const tab of tabs) await emulateAppearance(tab, "light");
+  await click(settings, "Settings");
+  await selectOption(records, "accountFilter", zoneA.account.id);
+  await click(records, zoneA.name);
+  await click(records, secondEmail, dialog);
+  await see(records, "DNS only", "table");
+  await setRowSelected(records, `Select A ${original.name}`, true);
+  await click(records, "Edit A www.example.test");
+  await see(records, "Edit DNS record", dialog);
+  await fill(records, "content", "192.0.2.200");
+  await click(records, "Proxy status", dialog);
+  await see(records, "Proxied", dialog);
+
+  for (const appearance of ["light", "dark"]) {
+    for (const tab of tabs) {
+      await emulateAppearance(tab, appearance);
+      await expectAppearance(tab, appearance);
+    }
+    await assertTextContrast(records, proxyLabel, 'div:has(> table)');
+    await assertTextContrast(records, `${dialog} button[role="switch"] span:last-child`, dialog);
+    await assertTextContrast(records, `${dialog} h2`, dialog);
+    await pressKey(records.id, "Tab", 9);
+    const focus = await evaluate(records.id, `(() => {
+      const style = getComputedStyle(document.activeElement);
+      return { width: style.outlineWidth, color: style.outlineColor,
+        surface: getComputedStyle(document.querySelector('${dialog}')).backgroundColor };
+    })()`);
+    assert(contrast(focus.color, focus.surface) >= 3 && parseInt(focus.width) >= 2, `Expected a visible focus outline: ${JSON.stringify(focus)}`);
+  }
+
+  for (const [preference, system, visible] of [["light", "dark", "light"], ["dark", "light", "dark"], ["system", "light", "light"], ["dark", "light", "dark"]]) {
+    await selectOption(settings, "theme", preference);
+    for (const tab of tabs) {
+      await emulateAppearance(tab, system);
+      await expectAppearance(tab, visible);
+    }
+    await eventually(`${preference} is selected`, () => evaluate(settings.id,
+      `document.querySelector('select[name="theme"]:enabled')?.value === ${JSON.stringify(preference)}`));
+  }
+
+  assert.equal(await evaluate(records.id, `document.querySelector('${dialog} input[name="content"]').value`), "192.0.2.200");
+  await click(settings, "Domains");
+  for (const tab of [popup, records]) await send("Target.closeTarget", { targetId: tab.targetId });
+  console.log("appearance: live System, explicit overrides, shared views, dialog focus and DNS row contrast");
 }
 
 async function exerciseRecordsNavigation(url) {
@@ -2344,14 +2465,20 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
   assert(result.verticalDiff <= 3, `Logo should be vertically aligned with label: ${JSON.stringify(result)}`);
 }
 
-async function exerciseDashboard(output, url) {
+async function exerciseDashboard(output, url, popupUrl) {
   let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
+  for (const appearance of ["dark", "light"]) {
+    await emulateAppearance(first, appearance);
+    await expectAppearance(first, appearance);
+  }
   await verifyExtensionIcons(output, first);
   await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
+  await see(first, "Domains", "h1");
+  await exerciseSettingsNavigation(first);
   await exerciseTokenDetection(first);
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
@@ -2377,6 +2504,7 @@ async function exerciseDashboard(output, url) {
   await exerciseRecordsRecovery(url);
   first = await exerciseDomainSort(first, url);
   first = await exerciseDomainFilters(first, url);
+  await exerciseThemes(first, url, popupUrl);
   await exerciseDomainSearch(first);
   await click(first, "Connections");
   await removeConnectionRow(first, catalogEmailZ);
@@ -2481,6 +2609,8 @@ async function exerciseDashboard(output, url) {
   assert(url.startsWith(`chrome-extension://${id}/`));
   const restarted = await openDashboard(url);
   await see(restarted, "Unlock your vault", "h1");
+  await emulateAppearance(restarted, "light");
+  await expectAppearance(restarted, "dark");
   assert.deepEqual(await evaluate(restarted.id, "chrome.storage.session.get(null)"), {});
   await fill(restarted, "password", password);
   await click(restarted, "Unlock vault");
@@ -2495,7 +2625,8 @@ async function exerciseDashboard(output, url) {
   await see(restarted, "Set up your vault", "h1");
   const afterReset = await evaluate(restarted.id, "chrome.storage.local.get(null)");
   assert.equal(afterReset.toolkitVault, undefined);
-  assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort"), []);
+  assert.equal(afterReset.toolkitTheme, "dark");
+  assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort" && key !== "toolkitTheme"), []);
   console.log("overlap, replacement, local removal, encrypted storage, shared lock, password rejection, Chrome restart and vault reset");
 }
 
@@ -2517,6 +2648,12 @@ try {
     const popup = await eventually('the real toolbar popup', async () => (await targets()).find(target => target.url === popupUrl));
     const { sessionId } = await send('Target.attachToTarget', { targetId: popup.targetId, flatten: true });
     await send('Runtime.enable', {}, sessionId);
+    if (method === 'mouse') {
+      await emulateAppearance({ id: sessionId }, "dark");
+      await expectAppearance({ id: sessionId }, "dark");
+    }
+    await emulateAppearance({ id: sessionId }, "light");
+    await expectAppearance({ id: sessionId }, "light");
     const action = 'document.querySelector(\'button[type="button"]\')';
     const details = await eventually('the rendered dashboard action', () => evaluate(sessionId, `(() => {
       const link = ${action};
@@ -2564,7 +2701,7 @@ try {
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
   }
-  await exerciseDashboard(output, dashboardUrl);
+  await exerciseDashboard(output, dashboardUrl, popupUrl);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

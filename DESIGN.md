@@ -431,17 +431,19 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 **Chrome Extension**
 
 - Use the unmodified Cloudflare cloud mark (`49:22`, `#FF5E1F` and `#FF9911`) for extension branding: static square transparent-background PNG icons (`16`, `32`, `48`, and `128px`) with light horizontal padding (~6%) for Chrome, the SVG mark as the options page tab favicon, a decorative 16px-tall logo inline before `Cloudflare Toolkit` in the popup header, and a decorative 20px-tall logo beside the static `Cloudflare Toolkit` label in the shared options page header across vault screens and the Toolkit dashboard.
-- Use the light Cloudflare Docs treatment for the popup. Set the heading on a white canvas with system UI typography and separate it from the warm utility surface with a thin warm border.
+- Use the Cloudflare Docs treatment for the popup. Place the heading on the current theme's canvas with system UI typography and separate it from the utility surface with a thin border.
 - Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
-- Use a 1px dark border to define the primary action on the warm surface. Give it a dark keyboard focus outline with a visible gap from the control.
+- Use a 1px dark border to define the primary action on the warm surface. Use the current theme's foreground for the keyboard focus outline with a visible gap from the control.
 
-The popup action **Open Cloudflare Toolkit** opens the options page. Use the light Docs styling and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
+The popup action **Open Cloudflare Toolkit** opens the options page. Use the same theme and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
 
-Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, and **DNS Records**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, **Settings**, and **DNS Records**. Order the navigation **Domains**, **Connections**, **Settings**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+
+On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance section. Remember one preference per Chrome profile and update all open Toolkit views immediately, including the popup and Vault screens. **System** is the default and follows changes to the system appearance while the extension is open. Use warm charcoal surfaces in dark mode. Brighten status text and links for dark surfaces and use the error text color to outline destructive buttons.
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts.
 
-Keep the current dashboard page in each tab's URL. Reloading **Connections** opens Connections again. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
+Keep the current dashboard page in each tab's URL. Reloading **Connections** or **Settings** reopens that page. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
 
 If the connection was removed or the zone is confirmed unavailable through it, return to **Domains** and explain why. Let the user choose another connection. On a temporary network failure, keep the current destination and offer **Retry**.
 
@@ -467,9 +469,9 @@ Place **Search DNS records** directly above the table. As the user types, show r
 
 Reloading the tab restores the open domain and its record search query with all checkboxes cleared. If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
 
-Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use dark green for **Active**, dark amber for **Pending**, and the default text color for other statuses.
+Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use green for **Active** and amber for **Pending**. Use dark shades in Light and brighter shades in Dark. Use the default text color for other statuses.
 
-In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, change that button's label to dark green **Copied** for two seconds. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
+In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, show **Copied** for two seconds in the current theme's green status color. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
 
 Give **Type** a fixed width of 112px and display each record type on one line. Give **Name** 26% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
 

@@ -4,11 +4,13 @@ import { browser } from "wxt/browser";
 
 import { CloudflareLogo } from "@/components/cloudflare-logo";
 import { Button } from "@/components/ui/button";
+import { useTheme } from "@/lib/theme";
 import "@/styles/theme.css";
 
 const root = document.getElementById("root")!;
 
 function Popup() {
+  useTheme();
   const [error, setError] = useState(false);
 
   return (

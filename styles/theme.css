@@ -3,22 +3,33 @@
 @source "../components";
 
 :root {
-  color-scheme: light;
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #151414);
+  --foreground: light-dark(#171717, #f0e3de);
   --primary: #ff5e1f;
   --primary-hover: #ff7038;
   --primary-pressed: #d63c01;
   --primary-foreground: #171717;
   --primary-pressed-foreground: #ffffff;
-  --muted: #f9f7f6;
-  --muted-foreground: #615b57;
-  --control: #8a817c;
-  --border: #f0e3de;
-  --destructive: #b92513;
-  --link: #ad3000;
-  --ring: #171717;
+  --muted: light-dark(#f9f7f6, #211e1d);
+  --muted-foreground: light-dark(#615b57, #c6b8b2);
+  --control: light-dark(#8a817c, #a89b96);
+  --border: light-dark(#f0e3de, #55463f);
+  --destructive: light-dark(#b92513, #ff907d);
+  --destructive-action: #b92513;
+  --link: light-dark(#ad3000, #ff986b);
+  --success: light-dark(#166534, #87d8a5);
+  --warning: light-dark(#92400e, #ffbe69);
+  --ring: var(--foreground);
   --radius: 8px;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+body {
+  background-color: var(--muted);
+  color: var(--foreground);
 }
 
 @theme inline {
@@ -35,7 +46,10 @@
   --color-control: var(--control);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-action: var(--destructive-action);
   --color-link: var(--link);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-ring: var(--ring);
   --radius-lg: var(--radius);
 }

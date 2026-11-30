@@ -1,6 +1,7 @@
 export type DashboardRoute =
   | { page: "domains" }
   | { page: "connections" }
+  | { page: "settings" }
   | { page: "records"; zoneId: string; connectionId: string };
 
 export type NavigateDashboard = (route: DashboardRoute, options?: { replace?: boolean }) => void;
@@ -32,7 +33,7 @@ export function dashboardHref(route: DashboardRoute) {
   if (route.page === "records") {
     return path + "#records?" + new URLSearchParams({ zone: route.zoneId, connection: route.connectionId });
   }
-  return path + (route.page === "connections" ? "#connections" : "");
+  return path + (route.page === "domains" ? "" : `#${route.page}`);
 }
 
 export function writeDashboardRoute(route: DashboardRoute, sessionId: string | undefined, replace: boolean) {
@@ -56,6 +57,7 @@ export function restoreDashboardRoute(sessionId: string | undefined): DashboardR
   if (canRestore) {
     const hash = window.location.hash;
     if (hash === "#connections") route = { page: "connections" };
+    if (hash === "#settings") route = { page: "settings" };
     if (hash.startsWith("#records?")) {
       const params = new URLSearchParams(hash.slice("#records?".length));
       const zoneId = params.get("zone");
