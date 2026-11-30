@@ -21,9 +21,9 @@ export function ProxySwitch({ checked, onCheckedChange, disabled }: {
   return (
     <Switch.Root nativeButton render={<button type="button" />} aria-label="Proxy status"
       checked={checked} onCheckedChange={onCheckedChange} disabled={disabled}
-      className="group inline-flex min-h-11 w-fit cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50">
-      <span aria-hidden="true" className="flex h-5 w-9 shrink-0 items-center rounded-full border border-control bg-background p-0.5 group-data-checked:justify-end group-data-checked:border-primary-pressed group-data-checked:bg-primary-pressed">
-        <Switch.Thumb className="size-3.5 rounded-full bg-control group-data-checked:bg-background forced-colors:border" />
+      className="group inline-flex min-h-9 w-fit cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50">
+      <span aria-hidden="true" className="flex h-5 w-9 shrink-0 items-center rounded-full border border-control bg-card p-0.5 group-data-checked:justify-end group-data-checked:border-primary group-data-checked:bg-primary">
+        <Switch.Thumb className="size-3.5 rounded-full bg-control group-data-checked:bg-primary-foreground forced-colors:border" />
       </span>
       <ProxyStatus proxied={checked} />
     </Switch.Root>

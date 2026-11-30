@@ -5,7 +5,7 @@ import { type ComponentProps, type FormEvent, type ReactNode, type RefObject, us
 
 import { Button } from "@/components/ui/button";
 
-export const controlClass = "min-h-11 w-full rounded-lg border border-control bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+export const controlClass = "h-9 w-full rounded-md border border-border bg-card px-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground transition-colors file:mr-2 file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const backdrop = "fixed inset-0 z-40 bg-black/35";
 const panel = "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-lg border border-border bg-background p-5 shadow-lg sm:p-6";
 

@@ -587,7 +587,7 @@ async function exerciseRecords(tab) {
   }
 
   const dnsOnly = await tableProxyStatus(original.content, "DNS only");
-  assert.equal(dnsOnly.fill, "rgb(97, 91, 87)");
+  assert.equal(dnsOnly.fill, "rgb(115, 115, 115)");
   assert(dnsOnly.shape.length > 0, "The read-only status has a cloud");
 
   const cases = [
@@ -623,9 +623,9 @@ async function exerciseRecords(tab) {
         return { visible: control === document.activeElement && control.matches(":focus-visible"),
           width: style.outlineWidth, gap: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
       })()`);
-      assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+      assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(24, 24, 24)", style: "solid" });
       await pressKey(tab.id, " ", 32);
-      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(173, 48, 0)", shape: dnsOnly.shape });
+      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(190, 60, 4)", shape: dnsOnly.shape });
       await clickElement(tab, `${proxySwitch} svg`);
       assert.equal((await switchState(false)).checked, "false");
       await clickElement(tab, `${proxySwitch} svg + span`);
@@ -648,7 +648,7 @@ async function exerciseRecords(tab) {
       assert.equal(created.body.proxied, true);
       assert.equal(created.body.ttl, 1);
       const proxied = await tableProxyStatus(initial, "Proxied");
-      assert.equal(proxied.fill, "rgb(173, 48, 0)");
+      assert.equal(proxied.fill, "rgb(190, 60, 4)");
       assert.deepEqual(proxied.shape, dnsOnly.shape);
     } else if (eligible) {
       assert.equal(created.body.proxied, false);
@@ -903,10 +903,14 @@ async function exerciseCompactRecords(tab) {
     assert.equal(layout.pageOverflows, false);
     assert.equal(layout.tableScrolls, width === 390);
     assert.equal(layout.actionsOverflow, false, JSON.stringify(layout));
-    if (width === 1440) assert(layout.tableWidth > 1006, JSON.stringify(layout));
+    if (width === 1440) {
+      assert(layout.tableWidth > 1006, JSON.stringify(layout));
+      await verifyBundledFonts(tab.id, { checkMono: true });
+    }
     for (const [name, content, ttl] of layout.fonts) {
       for (const value of [name, content]) {
         assert.equal(value.fontSize, ttl.fontSize, `Name and Content should match TTL at ${width}px`);
+        assert.match(value.fontFamily, /JetBrains Mono Variable/);
         assert.match(value.fontFamily, /\bmonospace\b/);
       }
     }
@@ -1072,7 +1076,7 @@ async function exerciseBulkProxy(tab) {
     return { choice: label.textContent.trim(), checked: choice.checked, focused: choice.matches(":focus-visible"),
       width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
   })()`), { choice: "DNS only", checked: true, focused: true,
-    width: "2px", offset: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+    width: "2px", offset: "2px", color: "rgb(24, 24, 24)", style: "solid" });
   await pressKey(tab.id, "ArrowLeft", 37);
   await see(tab, "Auto TTL", dialog);
   assert.equal(writes().length, writesBeforeCancel);
@@ -2815,20 +2819,51 @@ async function verifyExtensionIcons(output, tab) {
   console.log("manifest PNG icons and options SVG favicon verified");
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidPlaceholderBar = false }) {
+async function verifyBundledFonts(sessionId, { checkMono = false, output = resolve(".output/chrome-mv3") } = {}) {
+  const assetsDir = resolve(output, "assets");
+  const assets = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
+  assert(assets.some((name) => /^inter-.*\.woff2$/i.test(name)), `Missing bundled Inter Variable woff2 files in ${assetsDir}`);
+  assert(assets.some((name) => /^jetbrains-mono-.*\.woff2$/i.test(name)), `Missing bundled JetBrains Mono Variable woff2 files in ${assetsDir}`);
+  for (const file of ["options.html", "popup.html", ...assets.filter((name) => name.endsWith(".css")).map((name) => join("assets", name))]) {
+    const content = readFileSync(resolve(output, file), "utf8");
+    assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content), false, `External font CDN reference found in ${file}`);
+  }
+  const loaded = await evaluate(sessionId, `(async () => {
+    await document.fonts.ready;
+    const bodyStyle = getComputedStyle(document.body);
+    return {
+      sansFont: bodyStyle.fontFamily,
+      interLoaded: Array.from(document.fonts).some((f) => f.family.replaceAll('"', "") === "Inter Variable" && f.status === "loaded"),
+      monoLoaded: Array.from(document.fonts).some((f) => f.family.replaceAll('"', "") === "JetBrains Mono Variable" && f.status === "loaded"),
+    };
+  })()`);
+  assert.match(loaded.sansFont, /Inter Variable/, JSON.stringify(loaded));
+  assert.equal(loaded.interLoaded, true, `Inter Variable font failed to load: ${JSON.stringify(loaded)}`);
+  if (checkMono) assert.equal(loaded.monoLoaded, true, `JetBrains Mono Variable font failed to load: ${JSON.stringify(loaded)}`);
+}
+
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
     const svg = header.querySelector("svg");
     if (!svg) return { ok: false, reason: "missing svg" };
     const heading = header.querySelector("h1");
-    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && el.textContent?.trim() === "Cloudflare Toolkit");
+    const norm = (s) => s?.replace(/\\s+/g, " ").trim() ?? "";
+    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && norm(el.textContent) === "Cloudflare Toolkit");
     if (!label) return { ok: false, reason: "missing label" };
+    const wordmark = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "cloudflare");
+    const badge = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "toolkit");
+    const badgeStyle = badge ? getComputedStyle(badge) : null;
     const svgRect = svg.getBoundingClientRect();
     const labelRect = label.getBoundingClientRect();
     return {
       ok: true,
-      headingText: heading?.textContent?.trim() ?? null,
+      headingText: norm(heading?.textContent) || null,
+      wordmarkTransform: wordmark ? getComputedStyle(wordmark).textTransform : null,
+      badgeText: norm(badge?.textContent) || null,
+      badgeTransform: badgeStyle?.textTransform ?? null,
+      badgeBorderWidth: badgeStyle?.borderTopWidth ?? null,
       hasPlaceholderBar: Boolean(header.querySelector('span[aria-hidden="true"]')),
       hasInteractive: Boolean(svg.closest("a, button") || label.closest("a, button")),
       ariaHidden: svg.getAttribute("aria-hidden"),
@@ -2843,6 +2878,12 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
 
   assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
   if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
+  if (expectBrandBadge) {
+    assert.equal(result.wordmarkTransform, "uppercase", JSON.stringify(result));
+    assert.equal(result.badgeText?.toLowerCase(), "toolkit", JSON.stringify(result));
+    assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
+    assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
+  }
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
   assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
@@ -3086,13 +3127,14 @@ try {
         h: box.height, x: box.x + box.width / 2, y: box.y + box.height / 2 };
     })()`));
     assert.equal(details.text, 'Open Cloudflare Toolkit');
-    assert.equal(details.bg, 'rgb(255, 94, 31)');
-    assert.equal(details.fg, 'rgb(23, 23, 23)');
-    assert.equal(details.popupBg, 'rgb(249, 247, 246)');
-    assert.equal(details.radius, '8px');
-    assert.equal(details.border, 'rgb(23, 23, 23)');
-    assert(details.h >= 44, JSON.stringify(details));
-    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true });
+    assert.equal(details.bg, 'rgb(255, 94, 30)');
+    assert.equal(details.fg, 'rgb(255, 251, 245)');
+    assert.equal(details.popupBg, 'rgb(252, 252, 252)');
+    assert(parseFloat(details.radius) >= 999, `Expected pill radius on CTA: ${JSON.stringify(details)}`);
+    assert.equal(details.border, 'rgba(0, 0, 0, 0)');
+    assert(Math.abs(details.h - 40) <= 1, `Expected 40px popup CTA height: ${JSON.stringify(details)}`);
+    await verifyBundledFonts(sessionId, { output });
+    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, expectBrandBadge: true });
 
     if (method === 'keyboard') {
       for (const tab of [toolbar, options]) {
@@ -3130,7 +3172,7 @@ try {
           width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor,
           style: style.outlineStyle };
       })()`);
-      assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(23, 23, 23)', style: 'solid' });
+      assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(24, 24, 24)', style: 'solid' });
       assert.equal(await evaluate(options.id, 'document.hasFocus()'), false);
       await pressKey(sessionId, 'Enter', 13);
     } else {

@@ -1,25 +1,35 @@
 @import "tailwindcss" source(none);
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 @source "../entrypoints";
 @source "../components";
 
 :root {
   color-scheme: light dark;
-  --background: light-dark(#ffffff, #151414);
-  --foreground: light-dark(#171717, #f0e3de);
-  --primary: #ff5e1f;
-  --primary-hover: #ff7038;
+  --background: light-dark(#fcfcfc, #141414);
+  --foreground: light-dark(#181818, #f0e3de);
+  --card: light-dark(#ffffff, #0f0f0f);
+  --muted: light-dark(#fafafa, #252525);
+  --muted-foreground: light-dark(#737373, #a1a1a1);
+  --accent: light-dark(#f4f4f4, #262626);
+  --surface-sunken: light-dark(#f7f7f7, #070707);
+  --primary: #ff5e1e;
+  --primary-hover: #ff7037;
   --primary-pressed: #d63c01;
-  --primary-foreground: #171717;
-  --primary-pressed-foreground: #ffffff;
-  --muted: light-dark(#f9f7f6, #211e1d);
-  --muted-foreground: light-dark(#615b57, #c6b8b2);
-  --control: light-dark(#8a817c, #a89b96);
-  --border: light-dark(#f0e3de, #55463f);
-  --destructive: light-dark(#b92513, #ff907d);
-  --destructive-action: #b92513;
-  --link: light-dark(#ad3000, #ff986b);
-  --success: light-dark(#166534, #87d8a5);
-  --warning: light-dark(#92400e, #ffbe69);
+  --primary-foreground: #fffbf5;
+  --border: light-dark(#e4e4e4, #2a2a2a);
+  --border-strong: light-dark(#d4d4d4, #404040);
+  --control: light-dark(#8c8c8c, #737373);
+  --link: light-dark(#be3c04, #ff7037);
+  --info: light-dark(#0050b5, #79b1f9);
+  --info-muted: light-dark(#eff4fd, #09111e);
+  --success: light-dark(#006121, #69ba7c);
+  --success-muted: light-dark(#eff8f1, #08140b);
+  --warning: light-dark(#944500, #dcaf61);
+  --warning-muted: light-dark(#fbf5ec, #1a1207);
+  --destructive: light-dark(#a9131f, #f07f77);
+  --destructive-muted: light-dark(#fef0ee, #1b0a09);
+  --destructive-action: #a9131f;
   --ring: var(--foreground);
   --radius: 8px;
 }
@@ -27,29 +37,43 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
+html, body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
 body {
-  background-color: var(--muted);
+  background-color: var(--background);
   color: var(--foreground);
 }
 
 @theme inline {
-  --font-sans: system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-pressed: var(--primary-pressed);
   --color-primary-foreground: var(--primary-foreground);
-  --color-primary-pressed-foreground: var(--primary-pressed-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-surface-sunken: var(--surface-sunken);
   --color-control: var(--control);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-destructive: var(--destructive);
+  --color-destructive-muted: var(--destructive-muted);
   --color-destructive-action: var(--destructive-action);
   --color-link: var(--link);
+  --color-info: var(--info);
+  --color-info-muted: var(--info-muted);
   --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
   --color-warning: var(--warning);
+  --color-warning-muted: var(--warning-muted);
   --color-ring: var(--ring);
   --radius-lg: var(--radius);
 }

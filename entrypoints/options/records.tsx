@@ -65,7 +65,7 @@ function RecordCell({ field, text, id }: { field: "name" | "content"; text: stri
       {clipped ? (
         <Popover.Root>
           <Popover.Trigger aria-label={`Inspect full ${field}`} aria-describedby={id}
-            className="block min-h-11 w-full cursor-pointer text-left hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            className="block min-h-9 w-full cursor-pointer text-left hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             {line}
           </Popover.Trigger>
           <Popover.Portal>
@@ -297,7 +297,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             <thead className="bg-muted">
               <tr>
                 <th scope="col" className="px-2 py-1">
-                  <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                  <label className="flex min-h-9 min-w-9 cursor-pointer items-center justify-center">
                     <input ref={selectAllRef} type="checkbox" aria-label={term ? "Select all matching DNS records" : "Select all DNS records"}
                       checked={allSelected} disabled={!matchingRecords.length || loading}
                       className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -313,7 +313,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
               {matchingRecords.map((record) => (
                 <tr key={record.id}>
                   <td className="px-2 py-1">
-                    <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                    <label className="flex min-h-9 min-w-9 cursor-pointer items-center justify-center">
                       <input type="checkbox" aria-label={`Select ${record.type} ${record.name}`}
                         aria-describedby={`record-content-${record.id}`}
                         checked={selectedIds.has(record.id)} disabled={loading}
@@ -325,9 +325,9 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   <RecordCell field="name" id={`record-name-${record.id}`} text={record.name} />
                   <RecordCell field="content" id={`record-content-${record.id}`}
                     text={recordContent(record) ?? "–"} />
-                  <td className="px-4 py-3 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
-                  <td className="px-4 py-3">{record.priority ?? "–"}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-4 py-2 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
+                  <td className="px-4 py-2">{record.priority ?? "–"}</td>
+                  <td className="px-4 py-2 whitespace-nowrap">
                     {supportsProxy(record.type) && record.proxied != null
                       ? <ProxyStatus proxied={record.proxied} />
                       : "–"}

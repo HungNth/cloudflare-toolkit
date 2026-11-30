@@ -1,5 +1,22 @@
 import { cn } from "cn";
 
+export function CloudflareBrand({ size = "md" }: { size?: "sm" | "md" }) {
+  return (
+    <>
+      <CloudflareLogo className={size === "sm" ? "h-4 w-auto" : "h-5 w-auto"} />
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cn("font-bold tracking-[0.06em] uppercase", size === "sm" ? "text-xs" : "text-[13px]")}>
+          Cloudflare
+        </span>
+        {" "}
+        <span className="rounded-md border border-border-strong px-1.5 py-0.5 text-[11px] leading-none font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+          Toolkit
+        </span>
+      </span>
+    </>
+  );
+}
+
 export function CloudflareLogo({ className }: { className?: string }) {
   return (
     <svg
