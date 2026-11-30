@@ -55,44 +55,37 @@ function useZones(sessionId: string, connections: Connection[], recordCache: Dns
     return () => { current = false; };
   }, [sessionId, connections, attempt, recordCache]);
 
+  function updateConnectionResult(connectionId: string, updater: (current: ZoneResult | undefined) => ZoneResult | undefined) {
+    zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
+    setResults((prior) => {
+      const next = updater(prior[connectionId]);
+      return next && next !== prior[connectionId] ? { ...prior, [connectionId]: next } : prior;
+    });
+  }
+
   return {
     results,
     includeCreated(connectionId: string, zone: Zone) {
-      zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
-      setResults((prior) => {
-        const current = prior[connectionId];
-        if (!current || !("zones" in current)) return prior;
-        return {
-          ...prior,
-          [connectionId]: { zones: [...current.zones.filter(({ id }) => id !== zone.id), zone] },
-        };
+      updateConnectionResult(connectionId, (current) => {
+        if (!current || !("zones" in current)) return current;
+        return { zones: [...current.zones.filter(({ id }) => id !== zone.id), zone] };
       });
     },
     updateZone(connectionId: string, zone: Zone) {
-      zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
-      setResults((prior) => {
-        const current = prior[connectionId];
-        if (!current || !("zones" in current)) return prior;
+      updateConnectionResult(connectionId, (current) => {
+        if (!current || !("zones" in current)) return current;
         const exists = current.zones.some(({ id }) => id === zone.id);
         return {
-          ...prior,
-          [connectionId]: {
-            zones: exists ? current.zones.map((item) => (item.id === zone.id ? zone : item)) : [...current.zones, zone],
-          },
+          zones: exists ? current.zones.map((item) => (item.id === zone.id ? zone : item)) : [...current.zones, zone],
         };
       });
     },
     loseZoneAccess(connectionId: string, zoneId: string, failure: { message: string; tokenRevoked: boolean }) {
-      zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
-      setResults((prior) => {
-        const current = prior[connectionId];
+      updateConnectionResult(connectionId, (current) => {
         if (failure.tokenRevoked || !current || !("zones" in current)) {
-          return { ...prior, [connectionId]: { error: failure.message, accessDenied: true } };
+          return { error: failure.message, accessDenied: true };
         }
-        return {
-          ...prior,
-          [connectionId]: { zones: current.zones.filter(({ id }) => id !== zoneId) },
-        };
+        return { zones: current.zones.filter(({ id }) => id !== zoneId) };
       });
     },
     reload({ keepResults = false } = {}) {

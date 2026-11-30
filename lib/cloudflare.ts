@@ -84,6 +84,12 @@ export class DnsImportUnconfirmed extends Error {
   }
 }
 
+export class DnsRecordUnconfirmed extends Error {
+  constructor() {
+    super("Cloudflare did not return the saved record. Reopen this domain before retrying.");
+  }
+}
+
 async function fetchCloudflare(path: string, token: string, signal: AbortSignal, init: RequestInit) {
   let response: Response;
   try {
@@ -122,9 +128,16 @@ async function readEnvelope<T>(response: Response): Promise<CloudflareResponse<T
   return (await response.json().catch(() => null)) as CloudflareResponse<T> | null;
 }
 
+function transientHttpFailure(status: number | undefined) {
+  return status === 408 || status === 429 || (status !== undefined && status >= 500);
+}
+
+function tokenRejected(status: number | undefined, codes: number[]) {
+  return !transientHttpFailure(status) && (status === 401 || codes.some((code) => [6003, 6111, 9109].includes(code)));
+}
+
 function deniedAccess(status: number | undefined, codes: number[]) {
-  if (status === 408 || status === 429 || (status !== undefined && status >= 500)) return false;
-  return status === 401 || status === 403 || codes.some((code) => [6003, 6111, 10000, 9109].includes(code));
+  return !transientHttpFailure(status) && (tokenRejected(status, codes) || status === 403 || codes.includes(10000));
 }
 
 export function isCloudflareAccessDenied(error: unknown) {
@@ -139,16 +152,14 @@ export function isCloudflareZoneUnavailable(error: unknown) {
 }
 
 export function isCloudflareTokenRejected(error: unknown) {
-  return (
-    error instanceof CloudflareError &&
-    (error.status === 401 || error.codes.some((code) => [6003, 6111, 9109].includes(code)))
-  );
+  return error instanceof CloudflareError && tokenRejected(error.status, error.codes);
 }
 
 export function isCloudflareWriteUnconfirmed(error: unknown) {
   return (
     error instanceof DnsBatchUnconfirmed ||
     error instanceof DnsImportUnconfirmed ||
+    error instanceof DnsRecordUnconfirmed ||
     (error instanceof CloudflareError && isUnconfirmed(error.status, error.codes))
   );
 }
@@ -334,7 +345,7 @@ export async function saveRecord(zoneId: string, access: CloudflareAccess, field
     fields,
   ));
   if (!result || typeof result.id !== "string" || (recordId && recordId !== result.id)) {
-    throw new CloudflareError("Cloudflare did not return the saved record. Reopen this domain before retrying.", 200);
+    throw new DnsRecordUnconfirmed();
   }
   return result;
 }

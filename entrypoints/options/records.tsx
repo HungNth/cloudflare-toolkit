@@ -25,7 +25,7 @@ import { accessConnection, type Connection } from "@/lib/vault";
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { readRecordSearch, writeRecordSearch } from "./dashboard-navigation";
-import { type DnsRecordCache } from "./dns-record-cache";
+import { type DnsRecordCache, type ReadToken } from "./dns-record-cache";
 import { DomainSetup } from "./domain-onboarding";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
@@ -160,12 +160,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
     void listRecords(zone.id, accessConnection(sessionId, connection.id)).then(
       (result) => {
         if (!current) return;
-        recordCache.commitRead(readToken, result);
-        if (readId === latestReadId.current && localMutationVersion.current === startMutationVersion) {
-          setRecords(result);
-          setReloadRequired(undefined);
-          setReadError("");
-        }
+        commitReadResult(readId, startMutationVersion, readToken, result);
         setLoading(false);
       },
       (error) => {
@@ -206,8 +201,17 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
     setAttempt((value) => value + 1);
   }
 
+  function commitReadResult(readId: number, startMutationVersion: number, readToken: ReadToken, result: DnsRecord[]) {
+    recordCache.commitRead(readToken, result);
+    if (readId === latestReadId.current && localMutationVersion.current === startMutationVersion) {
+      setRecords(result);
+      setReloadRequired(undefined);
+      setReadError("");
+    }
+  }
+
   async function refreshDomain() {
-    if (refreshing) return;
+    if (refreshing || (loading && !records)) return;
     const readId = ++latestReadId.current;
     const startMutationVersion = localMutationVersion.current;
     const readToken = recordCache.beginRead(zone.id, connection.id);
@@ -221,12 +225,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
       const freshRecords = await listRecords(zone.id, access);
       if (!mounted.current) return;
       onZoneUpdated(updatedZone);
-      recordCache.commitRead(readToken, freshRecords);
-      if (readId === latestReadId.current && localMutationVersion.current === startMutationVersion) {
-        setRecords(freshRecords);
-        setReloadRequired(undefined);
-        setReadError("");
-      }
+      commitReadResult(readId, startMutationVersion, readToken, freshRecords);
       setSuppressedDiscoveryError(priorDiscoveryError);
       setLoading(false);
     } catch (error) {
@@ -340,6 +339,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
         <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
       </ZoneFileActions>
       <DomainSetup zone={zone} refresh={() => void refreshDomain()} refreshing={refreshing}
+        refreshDisabled={loading && !records}
         refreshError={refreshError || (discoveryError !== suppressedDiscoveryError ? discoveryError : undefined)} />
       {(readError || reloadRequired) && (
         <div className="grid gap-2">

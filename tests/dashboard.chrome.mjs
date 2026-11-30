@@ -2237,6 +2237,21 @@ async function openZoneWithConnection(tab, zoneName, email) {
   }
 }
 
+function countZoneReads(since, zone, tokenFilter) {
+  return requests.slice(since).filter(({ method, pathname, token }) =>
+    method === "GET" && pathname === `/client/v4/zones/${zone.id}/dns_records` && (!tokenFilter || token === tokenFilter));
+}
+
+async function selectZoneFile(tab, contents, filename) {
+  await evaluate(tab.id, `(() => {
+    const input = document.querySelector('[role="dialog"] input[type="file"]');
+    const selected = new DataTransfer();
+    selected.items.add(new File([${JSON.stringify(contents)}], ${JSON.stringify(filename)}, { type: "text/plain" }));
+    input.files = selected.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+}
+
 async function exerciseRefreshDomain(tab, url) {
   const setup = '[aria-label="Domain setup"]';
   const disclosure = `${setup} button[aria-expanded]`;
@@ -2361,9 +2376,7 @@ async function exerciseDnsRecordCache(tab, url) {
   const setup = '[aria-label="Domain setup"]';
   const dialog = '[role="dialog"]';
   const alertdialog = '[role="alertdialog"]';
-  const countZoneAReads = (since, tokenFilter = secondToken) =>
-    requests.slice(since).filter(({ method, pathname, token }) =>
-      method === "GET" && pathname === `/client/v4/zones/${zoneA.id}/dns_records` && token === tokenFilter);
+  const countZoneAReads = (since, tokenFilter = secondToken) => countZoneReads(since, zoneA, tokenFilter);
 
   await installFakeClock(tab);
   try {
@@ -2497,13 +2510,7 @@ async function exerciseDnsRecordCache(tab, url) {
     // Confirmed Zone file import populates cache from full reread.
     await click(tab, "Import and Export");
     await click(tab, "Import DNS records", '[role="menu"]');
-    await evaluate(tab.id, `(() => {
-      const input = document.querySelector('[role="dialog"] input[type="file"]');
-      const selected = new DataTransfer();
-      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "cache.zone", { type: "text/plain" }));
-      input.files = selected.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+    await selectZoneFile(tab, importZoneFile, "cache.zone");
     await click(tab, "Import records", dialog);
     await see(tab, "imported.zone-a", "table");
     await click(tab, "Back to domains");
@@ -2544,13 +2551,7 @@ async function exerciseDnsRecordCache(tab, url) {
     // Unconfirmed import discards cache entry.
     await click(tab, "Import and Export");
     await click(tab, "Import DNS records", '[role="menu"]');
-    await evaluate(tab.id, `(() => {
-      const input = document.querySelector('[role="dialog"] input[type="file"]');
-      const selected = new DataTransfer();
-      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "unconfirmed.zone", { type: "text/plain" }));
-      input.files = selected.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+    await selectZoneFile(tab, importZoneFile, "unconfirmed.zone");
     importFailure = { networkError: true };
     await click(tab, "Import records", dialog);
     await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
@@ -2665,9 +2666,7 @@ async function exerciseDnsRecordCache(tab, url) {
 async function exerciseCrossViewInvalidation(tab1, url) {
   const setup = '[aria-label="Domain setup"]';
   const dialog = '[role="dialog"]';
-  const countReads = (since, zone, tokenFilter) =>
-    requests.slice(since).filter(({ method, pathname, token }) =>
-      method === "GET" && pathname === `/client/v4/zones/${zone.id}/dns_records` && (!tokenFilter || token === tokenFilter));
+  const countReads = countZoneReads;
 
   zoneRecords.set(zoneA.id, [{ ...original }, { ...similar }, { ...proxiedCname }, { ...caa }]);
   zoneRecords.set(zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]);
@@ -2777,13 +2776,7 @@ async function exerciseCrossViewInvalidation(tab1, url) {
 
     await click(tab1, "Import and Export");
     await click(tab1, "Import DNS records", '[role="menu"]');
-    await evaluate(tab1.id, `(() => {
-      const input = document.querySelector('[role="dialog"] input[type="file"]');
-      const selected = new DataTransfer();
-      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "cross.zone", { type: "text/plain" }));
-      input.files = selected.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+    await selectZoneFile(tab1, importZoneFile, "cross.zone");
     await click(tab1, "Import records", dialog);
     await see(tab1, "imported.zone-a", "table");
     await delay(50);
