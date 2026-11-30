@@ -20,6 +20,7 @@ import { accessConnection, type Connection } from "@/lib/vault";
 
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { readRecordSearch, writeRecordSearch } from "./dashboard-navigation";
 import { DomainSetup } from "./domain-onboarding";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
@@ -117,7 +118,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
   const [reloadRequired, setReloadRequired] = useState<"batch" | "import">();
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(readRecordSearch);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dialog, setDialog] = useState<RecordDialog>();
   const title = useRef<HTMLHeadingElement>(null);
@@ -160,6 +161,11 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
   useLayoutEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = partiallySelected;
   }, [partiallySelected]);
+
+  function updateQuery(query: string) {
+    writeRecordSearch(query);
+    setQuery(query);
+  }
 
   function reloadRecords() {
     setDialog(undefined);
@@ -266,10 +272,10 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1 sm:max-w-80">
             <Field ref={searchRef} label="Search DNS records" name="recordSearch" autoComplete="off"
-              value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+              value={query} onChange={(event) => updateQuery(event.currentTarget.value)} />
           </div>
           {query && <Button type="button" variant="outline" onClick={() => {
-            setQuery("");
+            updateQuery("");
             searchRef.current?.focus();
           }}>Clear search</Button>}
         </div>

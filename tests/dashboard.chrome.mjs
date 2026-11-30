@@ -1548,6 +1548,7 @@ async function exerciseDomainSearch(tab) {
   assert(requests.slice(readsBeforeKeyboardOpen).some(({ pathname, token }) =>
     pathname.endsWith(`/${zoneAcmeCollision.id}/dns_records`) && token === catalogTokenA));
 
+  await fill(tab, "recordSearch", "198.51.100.11");
   await setRowSelected(tab, "Select A www.example.test", true);
   assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
 
@@ -1590,6 +1591,7 @@ async function exerciseDomainSearch(tab) {
   await click(tab, catalogEmailZ, '[role="dialog"]');
   await see(tab, "198.51.100.12", "table");
   assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="domainSearch"]\').value'), "");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "");
   assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
   assert(requests.slice(readsBeforeMouseSwitch).some(({ pathname, token }) =>
     pathname.endsWith(`/${zonePrefix.id}/dns_records`) && token === catalogTokenZ));
@@ -2024,12 +2026,31 @@ async function exerciseRecordsNavigation(url) {
   assert.notEqual(acmeUrl, url, "DNS Records has its own URL");
   assert.notEqual(acmeUrl, bureauUrl, "same-name zones have different destinations");
 
+  const recordSearchValue = (tab) => evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value');
+  const acmeQuery = " 192.0.2.1 ";
+  const bureauQuery = "198.51.100.1";
+  await click(acme, "Back to domains");
+  await click(acme, zoneA.name);
+  await click(acme, secondEmail, dialog);
+  await see(acme, "CAA", "table");
+  await fill(acme, "recordSearch", acmeQuery);
+  await evaluate(acme.id, `new Promise(resolve => {
+    addEventListener("popstate", () => resolve(true), { once: true });
+    history.go(-2);
+  })`);
+  assert.equal(await recordSearchValue(acme), acmeQuery);
+  await setRowSelected(acme, `Select A ${original.name}`, true);
+  await see(acme, "Delete 1 record");
+  await fill(bureau, "recordSearch", bureauQuery);
+  assert.equal(await evaluate(acme.id, "location.href"), acmeUrl);
+  assert.equal(await evaluate(bureau.id, "location.href"), bureauUrl);
+
   await click(acme, "Edit A www.example.test");
   await fill(acme, "content", "192.0.2.200");
   const beforeReload = writes().length;
-  for (const [tab, zone, token, email, content] of [
-    [acme, zoneA, secondToken, secondEmail, "192.0.2.1"],
-    [bureau, zoneB, firstToken, firstEmail, "198.51.100.1"],
+  for (const [tab, zone, token, email, content, query] of [
+    [acme, zoneA, secondToken, secondEmail, "192.0.2.1", acmeQuery],
+    [bureau, zoneB, firstToken, firstEmail, "198.51.100.1", bureauQuery],
   ]) {
     const timeOrigin = await evaluate(tab.id, "performance.timeOrigin");
     const beforeReads = requests.length;
@@ -2042,6 +2063,9 @@ async function exerciseRecordsNavigation(url) {
     await see(tab, zone.account.name, "main");
     await see(tab, email, "main");
     await see(tab, content, "table");
+    assert.equal(await recordSearchValue(tab), query);
+    assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody tr").length'), 1);
+    assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input:checked").length'), 0);
     assert.equal(await evaluate(tab.id, 'document.querySelector("[role=dialog]")'), null);
     const reads = requests.slice(beforeReads).filter(({ pathname }) => pathname === recordsPath(zone));
     assert(reads.length && reads.every((request) => request.token === token));
@@ -2057,10 +2081,34 @@ async function exerciseRecordsNavigation(url) {
     await see(tab, "DNS Records", "h1");
     await see(tab, email, "main");
     await see(tab, content, "table");
+    assert.equal(await recordSearchValue(tab), "");
     assert.equal(await evaluate(tab.id, "location.href"), destination);
-    await send("Target.closeTarget", { targetId: tab.targetId });
   }
-  console.log("DNS Records navigation restores same-name zones, explicit credentials, and independent history without saving drafts");
+
+  await fill(acme, "recordSearch", "CAA");
+  await evaluate(acme.id, `Storage.prototype.setItem = () => { throw new DOMException("Storage is full", "QuotaExceededError"); }`);
+  await fill(acme, "recordSearch", acmeQuery);
+  await see(acme, "192.0.2.1", "table");
+  assert.equal(await evaluate(acme.id, 'document.querySelectorAll("tbody tr").length'), 1);
+  const timeOrigin = await evaluate(acme.id, "performance.timeOrigin");
+  await send("Page.reload", {}, acme.id);
+  await eventually("Acme tab reloaded after quota failure", () => evaluate(acme.id, `performance.timeOrigin !== ${timeOrigin}`));
+  await see(acme, "CAA", "table");
+  assert.equal(await recordSearchValue(acme), "");
+
+  await evaluate(acme.id, `Object.defineProperty(window, "sessionStorage", {
+    get() { throw new DOMException("Storage is blocked", "SecurityError"); },
+  }); true`);
+  await evaluate(acme.id, "history.back()");
+  await see(acme, "Domains", "h1");
+  await evaluate(acme.id, "history.forward()");
+  await see(acme, "CAA", "table");
+  await fill(acme, "recordSearch", acmeQuery);
+  await see(acme, "192.0.2.1", "table");
+  assert.equal(await evaluate(acme.id, 'document.querySelectorAll("tbody tr").length'), 1);
+
+  for (const tab of [acme, bureau]) await send("Target.closeTarget", { targetId: tab.targetId });
+  console.log("DNS Records preserves search on same-route history and reload, resets search when leaving, and filters when storage fails");
 }
 
 async function exerciseRecordsRecovery(url) {

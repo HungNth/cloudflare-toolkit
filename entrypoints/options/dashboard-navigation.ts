@@ -5,6 +5,28 @@ export type DashboardRoute =
 
 export type NavigateDashboard = (route: DashboardRoute, options?: { replace?: boolean }) => void;
 
+const recordSearchKey = "toolkitRecordSearch";
+let lastRecordsHref: string | undefined;
+
+export function readRecordSearch() {
+  try {
+    return window.sessionStorage.getItem(recordSearchKey) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeRecordSearch(query: string) {
+  try {
+    const storage = window.sessionStorage;
+    // Clear the old query even if the replacement exceeds the storage quota.
+    storage.removeItem(recordSearchKey);
+    if (query) storage.setItem(recordSearchKey, query);
+  } catch {
+    // Live filtering still works when storage is blocked or full.
+  }
+}
+
 export function dashboardHref(route: DashboardRoute) {
   const path = window.location.pathname;
   if (route.page === "records") {
@@ -17,6 +39,10 @@ export function writeDashboardRoute(route: DashboardRoute, sessionId: string | u
   const href = dashboardHref(route);
   const current = window.location.pathname + window.location.search + window.location.hash;
   const sameSession = window.history.state?.dashboardSession === sessionId;
+  if (!sameSession || route.page !== "records" || (lastRecordsHref !== undefined && lastRecordsHref !== href)) {
+    writeRecordSearch("");
+  }
+  lastRecordsHref = route.page === "records" ? href : undefined;
   if (current === href && sameSession) return;
   const state = sessionId ? { dashboardSession: sessionId } : null;
   if (replace) window.history.replaceState(state, "", href);

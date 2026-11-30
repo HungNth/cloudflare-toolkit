@@ -464,6 +464,8 @@ Place **Search DNS records** directly above the table. As the user types, show r
 
 If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
 
+Reloading the tab restores the open domain and its record search query with all checkboxes cleared.
+
 Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
 
 Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use dark green for **Active**, dark amber for **Pending**, and the default text color for other statuses.
