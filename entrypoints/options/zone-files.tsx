@@ -6,7 +6,7 @@ import { DnsImportUnconfirmed, exportRecords, type CloudflareAccess, type Zone }
 
 import { downloadFile, ErrorMessage, Field, formData, Modal, useAction } from "./controls";
 
-const menuItemClass = "block min-h-11 w-full cursor-pointer rounded-md px-3 text-left text-sm outline-none data-highlighted:bg-muted data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-disabled:cursor-not-allowed data-disabled:opacity-50";
+const menuItemClass = "block min-h-9 w-full cursor-pointer rounded-lg px-3 text-left text-sm outline-none data-highlighted:bg-accent data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
 export function ZoneFileActions({ zone, access, email, importDisabled, onImport, heading, children }: {
   zone: Zone;
@@ -35,8 +35,8 @@ export function ZoneFileActions({ zone, access, email, importDisabled, onImport,
               <span aria-hidden="true" className="mb-1 size-2 rotate-45 border-r-2 border-b-2" />
             </Menu.Trigger>
             <Menu.Portal>
-              <Menu.Positioner align="end" sideOffset={4} className="z-10">
-                <Menu.Popup className="min-w-40 rounded-lg border border-border bg-background p-1 shadow-md">
+              <Menu.Positioner align="end" sideOffset={4} className="z-40">
+                <Menu.Popup className="min-w-40 rounded-xl border border-border bg-card p-1 shadow-lg">
                   <Menu.Item nativeButton render={<button type="button" />} disabled={importDisabled}
                     className={menuItemClass} onClick={onImport}>Import DNS records</Menu.Item>
                   <Menu.Item nativeButton render={<button type="button" />} disabled={busy}
@@ -88,7 +88,7 @@ export function ImportRecordsForm({ zone, accountLabel, email, dismiss, upload, 
           <p id="import-file-help" className="text-sm text-muted-foreground">Maximum file size is 256 KiB.</p>
         </div>
         <div className="grid gap-1">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
             <input type="checkbox" name="proxied" defaultChecked disabled={busy || reloadRequired}
               className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               aria-describedby="import-proxy-help" />

@@ -23,8 +23,8 @@ export function ThemeMenu({ theme }: { theme: Theme }) {
           </svg>
         </Menu.Trigger>
         <Menu.Portal>
-          <Menu.Positioner align="end" sideOffset={4} className="z-10">
-            <Menu.Popup aria-label="Theme" className="min-w-32 rounded-lg border border-border bg-background p-1 text-foreground shadow-md">
+          <Menu.Positioner align="end" sideOffset={4} className="z-40">
+            <Menu.Popup aria-label="Theme" className="min-w-32 rounded-xl border border-border bg-card p-1 text-foreground shadow-lg">
               <Menu.RadioGroup value={theme.preference} onValueChange={(preference: unknown) => {
                 if (!isThemePreference(preference)) return;
                 setError(false);
@@ -32,7 +32,7 @@ export function ThemeMenu({ theme }: { theme: Theme }) {
               }}>
                 {Object.entries(themeLabels).map(([value, label]) => (
                   <Menu.RadioItem key={value} value={value} closeOnClick
-                    className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring">
+                    className="flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-sm outline-none data-highlighted:bg-accent data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring">
                     {label}
                     <Menu.RadioItemIndicator aria-hidden="true">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4">
@@ -46,7 +46,7 @@ export function ThemeMenu({ theme }: { theme: Theme }) {
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      {error && <p role="alert" className="absolute right-0 z-10 mt-1 w-max rounded-md border border-border bg-background px-3 py-2 text-sm text-destructive shadow-md">Could not change the theme.</p>}
+      {error && <p role="alert" className="absolute right-0 z-10 mt-1 w-max rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive shadow-lg">Could not change the theme.</p>}
     </div>
   );
 }

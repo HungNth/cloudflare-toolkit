@@ -1,6 +1,7 @@
+import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { isCloudflareAccessDenied, listZones, type Zone } from "@/lib/cloudflare";
 import { isDomainSort, readDomainSort, writeDomainSort, type DomainSort } from "@/lib/preferences";
 import { type Theme } from "@/lib/theme";
@@ -188,45 +189,47 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
   }
 
   return (
-    <div className="mx-auto grid max-w-screen-2xl gap-6 px-4 py-6 sm:px-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:py-10">
+    <div className="w-full md:grid md:min-h-[calc(100dvh-3.5rem)] md:grid-cols-[14rem_minmax(0,1fr)]">
       <DashboardNavigation view={view} navigate={navigatePage} sessionId={sessionId} />
-      <main className="min-w-0">
-        {connection && zone && !unavailable ? (
-          <Records key={`${zone.id}:${connection.id}:${openRevision}`} zone={zone}
-            accountLabel={openDomain?.accountLabel ?? zone.account.name}
-            connection={connection} sessionId={sessionId}
-            search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
-            back={() => navigatePage("domains")}
-            refreshing={refreshing} refreshError={zoneError} refresh={() => reload()} />
-        ) : route.page === "records" && !unavailable ? (
-          <section className="grid gap-5">
-            <Button type="button" variant="link" className="justify-self-start px-0"
-              onClick={() => navigatePage("domains")}>Back to domains</Button>
-            <h1 className="text-3xl font-semibold tracking-tight">DNS Records</h1>
-            {zoneError ? (
-              <>
-                <ErrorMessage message={zoneError} />
-                <Button type="button" variant="outline" className="justify-self-start" onClick={() => reload()}>Retry</Button>
-              </>
-            ) : <p role="status">Loading domain…</p>}
-          </section>
-        ) : view === "settings" ? <Settings theme={theme} sessionId={sessionId} /> : (
-          <DashboardCatalog view={view} canAddDomain={destinations.length > 0} notice={unavailable ?? catalogNotice}
-            hasConnections={connections.length > 0} addConnection={() => setForm({})}
-            addDomain={() => setAddingDomain(navigationRevision.current)}
-            refresh={() => {
-              setCatalogNotice(undefined);
-              reload();
-            }}>
-            {view === "domains"
-              ? <DomainList connections={connections} results={results} domains={visibleDomains}
-                  allDomains={domains} accounts={accounts} emails={emails} sort={sort} onSortChange={updateSort}
-                  filters={filters} onFiltersChange={setFilters} loading={loading}
-                  select={selectDomain} />
-              : <ConnectionList connections={connections} results={results}
-                  replace={(connection) => setForm({ connection })} remove={setRemove} />}
-          </DashboardCatalog>
-        )}
+      <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="mx-auto w-full max-w-screen-2xl">
+          {connection && zone && !unavailable ? (
+            <Records key={`${zone.id}:${connection.id}:${openRevision}`} zone={zone}
+              accountLabel={openDomain?.accountLabel ?? zone.account.name}
+              connection={connection} sessionId={sessionId}
+              search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
+              back={() => navigatePage("domains")}
+              refreshing={refreshing} refreshError={zoneError} refresh={() => reload()} />
+          ) : route.page === "records" && !unavailable ? (
+            <section className="grid gap-5">
+              <Button type="button" variant="link" className="justify-self-start px-0"
+                onClick={() => navigatePage("domains")}>Back to domains</Button>
+              <h1 className="text-3xl font-semibold tracking-tight">DNS Records</h1>
+              {zoneError ? (
+                <>
+                  <ErrorMessage message={zoneError} />
+                  <Button type="button" variant="outline" className="justify-self-start" onClick={() => reload()}>Retry</Button>
+                </>
+              ) : <p role="status">Loading domain…</p>}
+            </section>
+          ) : view === "settings" ? <Settings theme={theme} sessionId={sessionId} /> : (
+            <DashboardCatalog view={view} canAddDomain={destinations.length > 0} notice={unavailable ?? catalogNotice}
+              hasConnections={connections.length > 0} addConnection={() => setForm({})}
+              addDomain={() => setAddingDomain(navigationRevision.current)}
+              refresh={() => {
+                setCatalogNotice(undefined);
+                reload();
+              }}>
+              {view === "domains"
+                ? <DomainList connections={connections} results={results} domains={visibleDomains}
+                    allDomains={domains} accounts={accounts} emails={emails} sort={sort} onSortChange={updateSort}
+                    filters={filters} onFiltersChange={setFilters} loading={loading}
+                    select={selectDomain} />
+                : <ConnectionList connections={connections} results={results}
+                    replace={(connection) => setForm({ connection })} remove={setRemove} />}
+            </DashboardCatalog>
+          )}
+        </div>
       </main>
       {chosenDomain && (
         <ChooseConnection domain={chosenDomain} loading={loading}
@@ -264,11 +267,17 @@ function DashboardNavigation({ view, navigate, sessionId }: {
 }) {
   const lock = useAction();
   return (
-    <aside className="flex flex-wrap items-start gap-2 md:flex-col">
+    <aside className="border-b border-border bg-background px-4 py-3 md:sticky md:top-14 md:flex md:h-[calc(100dvh-3.5rem)] md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5">
+      <p className="mb-1.5 px-3 text-[11px] font-medium tracking-[0.05em] text-muted-foreground uppercase">Workspace</p>
       <nav aria-label="Toolkit" className="flex flex-wrap gap-1 md:w-full md:flex-col">
         {dashboardPages.map(([page, label]) => (
           <a key={page} href={dashboardHref({ page })} aria-current={view === page ? "page" : undefined}
-            className={buttonVariants({ variant: view === page ? "outline" : "ghost", className: "md:justify-start" })}
+            className={cn(
+              "flex min-h-9 items-center rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+              view === page
+                ? "bg-accent font-semibold text-foreground"
+                : "font-medium text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
             onClick={(event) => {
               if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
               event.preventDefault();
@@ -278,8 +287,9 @@ function DashboardNavigation({ view, navigate, sessionId }: {
           </a>
         ))}
       </nav>
-      <div className="md:mt-4 md:w-full md:border-t md:border-border md:pt-4">
-        <Button type="button" variant="ghost" disabled={lock.busy} onClick={() => void lock.run(() => lockVault(sessionId))}>Lock vault</Button>
+      <div className="mt-3 border-t border-border pt-3 md:mt-4 md:w-full">
+        <Button type="button" variant="ghost" className="w-full justify-start text-[13px] text-muted-foreground hover:text-foreground"
+          disabled={lock.busy} onClick={() => void lock.run(() => lockVault(sessionId))}>Lock vault</Button>
         {lock.error && <ErrorMessage message={lock.error} />}
       </div>
     </aside>
@@ -387,16 +397,16 @@ function DomainList({
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border bg-background">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-left text-sm">
-          <thead className="bg-muted">
+          <thead className="border-b border-border bg-muted text-[13px] font-semibold">
             <tr>
               <th scope="col" className="px-4 py-3">Domain</th>
               <th scope="col" className="px-4 py-3">Cloudflare account</th>
               <th scope="col" className="px-4 py-3">Management email</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border [&:has(tr:nth-child(5))_tr:nth-child(even)]:bg-accent">
             {domains.map((domain) => (
               <tr key={domain.zone.id}>
                 <th scope="row" className="px-2 py-1 font-normal">
@@ -430,7 +440,7 @@ function ConnectionList({ connections, results, replace, remove }: {
   remove: (connection: Connection) => void;
 }) {
   return (
-    <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
       {connections.map((connection) => {
         const result = results[connection.id];
         return (
@@ -439,7 +449,7 @@ function ConnectionList({ connections, results, replace, remove }: {
               <p className="wrap-anywhere font-medium">{connection.email}</p>
               <p className="text-sm text-muted-foreground">{connection.accountToken ? "Account API Token" : "User API Token"}</p>
               {result && "error" in result
-                ? <p role="alert" className="text-sm text-destructive">{result.error}</p>
+                ? <p role="alert" className="mt-1 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">{result.error}</p>
                 : <p className="text-sm text-muted-foreground">{result ? `${result.zones.length} domains` : "Checking access…"}</p>}
             </div>
             <div className="flex flex-wrap gap-2">

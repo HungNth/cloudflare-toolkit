@@ -523,6 +523,14 @@ async function exerciseRecords(tab) {
     .some(button => button.textContent.includes("Copy"))`;
   assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await see(tab, "denied access", '[role="alert"]');
+  const alertStyle = await evaluate(tab.id, `(() => {
+    const el = document.querySelector('[role="alert"]');
+    const s = getComputedStyle(el);
+    return { bg: s.backgroundColor, color: s.color, radius: s.borderRadius };
+  })()`);
+  assert.equal(alertStyle.bg, "rgb(254, 240, 238)", JSON.stringify(alertStyle));
+  assert.equal(alertStyle.radius, "8px", JSON.stringify(alertStyle));
+  assert(contrast(alertStyle.color, alertStyle.bg) >= 4.5, JSON.stringify(alertStyle));
   await click(tab, "Retry");
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Back to domains");
@@ -587,7 +595,7 @@ async function exerciseRecords(tab) {
   }
 
   const dnsOnly = await tableProxyStatus(original.content, "DNS only");
-  assert.equal(dnsOnly.fill, "rgb(97, 91, 87)");
+  assert.equal(dnsOnly.fill, "rgb(102, 102, 102)");
   assert(dnsOnly.shape.length > 0, "The read-only status has a cloud");
 
   const cases = [
@@ -623,9 +631,9 @@ async function exerciseRecords(tab) {
         return { visible: control === document.activeElement && control.matches(":focus-visible"),
           width: style.outlineWidth, gap: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
       })()`);
-      assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+      assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(24, 24, 24)", style: "solid" });
       await pressKey(tab.id, " ", 32);
-      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(173, 48, 0)", shape: dnsOnly.shape });
+      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(190, 60, 4)", shape: dnsOnly.shape });
       await clickElement(tab, `${proxySwitch} svg`);
       assert.equal((await switchState(false)).checked, "false");
       await clickElement(tab, `${proxySwitch} svg + span`);
@@ -648,7 +656,7 @@ async function exerciseRecords(tab) {
       assert.equal(created.body.proxied, true);
       assert.equal(created.body.ttl, 1);
       const proxied = await tableProxyStatus(initial, "Proxied");
-      assert.equal(proxied.fill, "rgb(173, 48, 0)");
+      assert.equal(proxied.fill, "rgb(190, 60, 4)");
       assert.deepEqual(proxied.shape, dnsOnly.shape);
     } else if (eligible) {
       assert.equal(created.body.proxied, false);
@@ -795,29 +803,56 @@ async function exerciseZoneExport(tab) {
 
 async function measureDashboardFrame(tab, page, width) {
   await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
-  const frame = await evaluate(tab.id, `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-    const header = document.querySelector("header > div").getBoundingClientRect();
-    const dashboard = document.querySelector("main").parentElement.getBoundingClientRect();
+  const frame = await eventually(`${page} frame settles at ${width}px`, () => evaluate(tab.id, `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const header = document.querySelector("header").getBoundingClientRect();
+    const aside = document.querySelector("aside");
+    const asideRect = aside.getBoundingClientRect();
+    const asideStyle = getComputedStyle(aside);
+    const main = document.querySelector("main");
+    const mainRect = main.getBoundingClientRect();
+    const workspace = (main.firstElementChild ?? main).getBoundingClientRect();
+    const activeLink = aside.querySelector('a[aria-current="page"]');
+    const activeStyle = activeLink ? getComputedStyle(activeLink) : null;
+    if (activeStyle?.backgroundColor !== "rgb(244, 244, 244)") {
+      resolve(null);
+      return;
+    }
+    const lockWrap = aside.querySelector("button")?.parentElement;
+    const groupLabel = Array.from(aside.querySelectorAll("p")).find((el) => el.textContent?.trim().toLowerCase() === "workspace");
     resolve({
       viewport: document.documentElement.clientWidth,
-      header: { left: header.left, right: header.right, width: header.width },
-      dashboard: { left: dashboard.left, right: dashboard.right, width: dashboard.width },
+      header: { left: header.left, right: header.right, width: header.width, height: header.height, bottom: header.bottom },
+      aside: {
+        left: asideRect.left, right: asideRect.right, width: asideRect.width, top: asideRect.top,
+        borderRightWidth: asideStyle.borderRightWidth,
+      },
+      activeBorderTop: activeStyle?.borderTopWidth ?? null,
+      activeBg: activeStyle?.backgroundColor ?? null,
+      lockBorderTop: lockWrap ? getComputedStyle(lockWrap).borderTopWidth : null,
+      groupLabel: groupLabel ? { text: groupLabel.textContent?.trim(), transform: getComputedStyle(groupLabel).textTransform } : null,
+      main: { left: mainRect.left, right: mainRect.right, width: mainRect.width },
+      workspace: { left: workspace.left, right: workspace.right, width: workspace.width },
       pageOverflows: document.documentElement.scrollWidth > innerWidth,
     });
-  })))`);
+  })))`));
   assert.equal(frame.pageOverflows, false, `${page} overflows at ${width}px: ${JSON.stringify(frame)}`);
-  assert(Math.abs(frame.header.left - frame.dashboard.left) <= 1, `${page} left mismatch at ${width}px: ${JSON.stringify(frame)}`);
-  assert(Math.abs(frame.header.right - frame.dashboard.right) <= 1, `${page} right mismatch at ${width}px: ${JSON.stringify(frame)}`);
-  if (width === 1440) {
-    assert(frame.header.width > 1280, `${page} header did not widen at 1440px: ${JSON.stringify(frame)}`);
-    assert(frame.dashboard.width > 1280, `${page} dashboard did not widen at 1440px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.header.width - frame.viewport) <= 1, `${page} header width at 1440px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.dashboard.width - frame.viewport) <= 1, `${page} dashboard width at 1440px: ${JSON.stringify(frame)}`);
-  } else {
-    assert(Math.abs(frame.header.width - 1536) <= 1, `${page} header cap at ${width}px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.dashboard.width - 1536) <= 1, `${page} dashboard cap at ${width}px: ${JSON.stringify(frame)}`);
-    assert(frame.header.left > 0, `${page} header left margin at ${width}px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.header.left - (frame.viewport - frame.header.right)) <= 1, `${page} centering at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.left) <= 1 && Math.abs(frame.header.right - frame.viewport) <= 1, `${page} header must be full width at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.height - 56) <= 1, `${page} header height must be 56px at ${width}px: ${JSON.stringify(frame)}`);
+  assert(frame.aside.top >= frame.header.bottom - 0.5, `${page} sidebar must not overlap 56px header: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.aside.left) <= 1, `${page} sidebar must pin to left edge at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.aside.width - 224) <= 1, `${page} sidebar width must be 224px at ${width}px: ${JSON.stringify(frame)}`);
+  assert.equal(frame.aside.borderRightWidth, "1px", `${page} sidebar must have border-r: ${JSON.stringify(frame)}`);
+  assert.equal(frame.groupLabel?.text?.toLowerCase(), "workspace", `${page} missing WORKSPACE sidebar label: ${JSON.stringify(frame)}`);
+  assert.equal(frame.groupLabel?.transform, "uppercase", JSON.stringify(frame));
+  assert.equal(frame.activeBorderTop, "0px", `${page} active nav link should be borderless: ${JSON.stringify(frame)}`);
+  assert.equal(frame.activeBg, "rgb(244, 244, 244)", `${page} active nav link should use accent background: ${JSON.stringify(frame)}`);
+  assert.equal(frame.lockBorderTop, "1px", `${page} Lock vault footer should have horizontal divider: ${JSON.stringify(frame)}`);
+  assert(frame.workspace.width <= 1536.5, `${page} workspace exceeded 1536px at ${width}px: ${JSON.stringify(frame)}`);
+  if (width >= 1920) {
+    assert(Math.abs(frame.workspace.width - 1536) <= 1, `${page} workspace cap at ${width}px: ${JSON.stringify(frame)}`);
+    const leftGap = frame.workspace.left - frame.main.left;
+    const rightGap = frame.main.right - frame.workspace.right;
+    assert(Math.abs(leftGap - rightGap) <= 1, `${page} workspace centering at ${width}px: ${JSON.stringify(frame)}`);
   }
   return frame;
 }
@@ -832,21 +867,21 @@ async function exerciseCompactRecords(tab) {
   await click(tab, "Back to domains");
   await see(tab, "Domains", "h1");
   const domains1440 = await measureDashboardFrame(tab, "Domains", 1440);
-  const domains1720 = await measureDashboardFrame(tab, "Domains", 1720);
+  const domains1920 = await measureDashboardFrame(tab, "Domains", 1920);
   await click(tab, "Connections");
   await see(tab, "Connections", "h1");
   const connections1440 = await measureDashboardFrame(tab, "Connections", 1440);
-  const connections1720 = await measureDashboardFrame(tab, "Connections", 1720);
+  const connections1920 = await measureDashboardFrame(tab, "Connections", 1920);
   await click(tab, "Domains");
   await see(tab, "Domains", "h1");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
   const records1440 = await measureDashboardFrame(tab, "DNS Records", 1440);
-  const records1720 = await measureDashboardFrame(tab, "DNS Records", 1720);
+  const records1920 = await measureDashboardFrame(tab, "DNS Records", 1920);
   console.log(
-    `Dashboard frame 1440px (Domains/Connections/Records): ${Math.round(domains1440.dashboard.width)}/${Math.round(connections1440.dashboard.width)}/${Math.round(records1440.dashboard.width)}px; ` +
-    `1720px margins: ${Math.round(domains1720.dashboard.left)}/${Math.round(connections1720.dashboard.left)}/${Math.round(records1720.dashboard.left)}px (cap ${Math.round(records1720.dashboard.width)}px)`,
+    `Dashboard Docs shell 1440px (header/sidebar/main): ${Math.round(domains1440.header.width)}/${Math.round(domains1440.aside.width)}/${Math.round(records1440.workspace.width)}px; ` +
+    `1920px workspace cap: ${Math.round(domains1920.workspace.width)}/${Math.round(connections1920.workspace.width)}/${Math.round(records1920.workspace.width)}px`,
   );
 
   const origin = await evaluate(tab.id, "location.origin");
@@ -903,10 +938,41 @@ async function exerciseCompactRecords(tab) {
     assert.equal(layout.pageOverflows, false);
     assert.equal(layout.tableScrolls, width === 390);
     assert.equal(layout.actionsOverflow, false, JSON.stringify(layout));
-    if (width === 1440) assert(layout.tableWidth > 1006, JSON.stringify(layout));
+    if (width === 1440) {
+      assert(layout.tableWidth > 1006, JSON.stringify(layout));
+      await verifyBundledFonts(tab.id, { checkMono: true });
+      const tableStyle = await evaluate(tab.id, `(() => {
+        const region = document.querySelector('[aria-label="DNS Records table"]');
+        const table = region.querySelector("table");
+        const thead = table.tHead;
+        const rows = [...table.tBodies[0].rows];
+        return {
+          wrapperBg: getComputedStyle(region).backgroundColor,
+          wrapperRadius: getComputedStyle(region).borderRadius,
+          theadBg: getComputedStyle(thead).backgroundColor,
+          thSize: getComputedStyle(thead.rows[0].cells[1]).fontSize,
+          rowCount: rows.length,
+          evenRowBg: rows[1] ? getComputedStyle(rows[1]).backgroundColor : null,
+        };
+      })()`);
+      assert.equal(tableStyle.wrapperBg, "rgb(255, 255, 255)", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.wrapperRadius, "12px", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.theadBg, "rgb(250, 250, 250)", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.thSize, "13px", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.rowCount, 4);
+      assert.equal(tableStyle.evenRowBg, "rgba(0, 0, 0, 0)", JSON.stringify(tableStyle));
+    } else {
+      const collapsed = await evaluate(tab.id, `(() => {
+        const aside = document.querySelector("aside").getBoundingClientRect();
+        const main = document.querySelector("main").getBoundingClientRect();
+        return { asideBottom: aside.bottom, mainTop: main.top };
+      })()`);
+      assert(collapsed.asideBottom <= collapsed.mainTop + 1, `Sidebar should stack above main at 390px: ${JSON.stringify(collapsed)}`);
+    }
     for (const [name, content, ttl] of layout.fonts) {
       for (const value of [name, content]) {
         assert.equal(value.fontSize, ttl.fontSize, `Name and Content should match TTL at ${width}px`);
+        assert.match(value.fontFamily, /JetBrains Mono Variable/);
         assert.match(value.fontFamily, /\bmonospace\b/);
       }
     }
@@ -1003,6 +1069,22 @@ async function exerciseBulkProxy(tab) {
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
+  const striped = await evaluate(tab.id, `(() => {
+    const rows = [...document.querySelectorAll("tbody tr")];
+    const evenStatus = rows[1].querySelector("td:nth-last-child(2) span");
+    return {
+      count: rows.length,
+      oddBg: getComputedStyle(rows[0]).backgroundColor,
+      evenBg: getComputedStyle(rows[1]).backgroundColor,
+      evenStatusText: evenStatus?.textContent?.trim() ?? null,
+      evenStatusColor: evenStatus ? getComputedStyle(evenStatus).color : null,
+    };
+  })()`);
+  assert.equal(striped.count, 6);
+  assert.equal(striped.oddBg, "rgba(0, 0, 0, 0)", JSON.stringify(striped));
+  assert.equal(striped.evenBg, "rgb(244, 244, 244)", JSON.stringify(striped));
+  assert.equal(striped.evenStatusText, "DNS only", JSON.stringify(striped));
+  assert(contrast(striped.evenStatusColor, striped.evenBg) >= 4.5, `DNS only on striped row must pass AA contrast: ${JSON.stringify(striped)}`);
 
   await setRowSelected(tab, `Select CAA ${zoneA.name}`, true);
   await see(tab, "Edit 0 records");
@@ -1072,7 +1154,7 @@ async function exerciseBulkProxy(tab) {
     return { choice: label.textContent.trim(), checked: choice.checked, focused: choice.matches(":focus-visible"),
       width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
   })()`), { choice: "DNS only", checked: true, focused: true,
-    width: "2px", offset: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+    width: "2px", offset: "2px", color: "rgb(24, 24, 24)", style: "solid" });
   await pressKey(tab.id, "ArrowLeft", 37);
   await see(tab, "Auto TTL", dialog);
   assert.equal(writes().length, writesBeforeCancel);
@@ -2392,11 +2474,44 @@ async function exerciseReplaceBackup(output, url, path) {
   console.log("existing Toolkit backup restore: two passwords, two tabs, cancellation, tampering, quota failure and restart");
 }
 
+function parseColor(color) {
+  const rgbMatch = /^rgba?\((\d+), (\d+), (\d+)(?:, ([0-9.]+))?\)$/.exec(color);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3]), rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4])];
+  }
+  const oklabMatch = /^oklab\(([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([0-9.]+))?\)$/.exec(color);
+  assert(oklabMatch, `Expected an RGB/RGBA or OKLab color, got ${color}`);
+  const L = Number(oklabMatch[1]), a = Number(oklabMatch[2]), b = Number(oklabMatch[3]);
+  const alpha = oklabMatch[4] === undefined ? 1 : Number(oklabMatch[4]);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  const toByte = (x) => {
+    const c = Math.max(0, Math.min(1, x));
+    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * (c ** (1 / 2.4)) - 0.055;
+    return Math.round(srgb * 255);
+  };
+  return [
+    toByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    toByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    toByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+    alpha,
+  ];
+}
+
+function compositeOver(foreground, backdrop) {
+  const [fr, fg, fb, fa] = parseColor(foreground);
+  if (fa >= 1) return `rgb(${fr}, ${fg}, ${fb})`;
+  const [br, bg, bb] = parseColor(backdrop);
+  return `rgb(${Math.round(fa * fr + (1 - fa) * br)}, ${Math.round(fa * fg + (1 - fa) * bg)}, ${Math.round(fa * fb + (1 - fa) * bb)})`;
+}
+
 function luminance(color) {
-  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
-  assert(channels, `Expected a solid RGB color, got ${color}`);
-  const linear = channels.slice(1).map((value) => {
-    const channel = Number(value) / 255;
+  const [r, g, b, a] = parseColor(color);
+  assert.equal(a, 1, `Expected an opaque RGB color for luminance, got ${color}`);
+  const linear = [r, g, b].map((value) => {
+    const channel = value / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
@@ -2413,9 +2528,11 @@ async function expectAppearance(tab, appearance) {
       const header = document.querySelector('header');
       if (!header) return null;
       const style = getComputedStyle(header);
-      return [style.color, style.backgroundColor];
+      return [style.color, style.backgroundColor, getComputedStyle(document.body).backgroundColor];
     })()`);
-    return colors && (luminance(colors[1]) < 0.2 ? "dark" : "light") === appearance && contrast(...colors) >= 4.5;
+    if (!colors) return false;
+    const headerBg = compositeOver(colors[1], colors[2]);
+    return (luminance(headerBg) < 0.2 ? "dark" : "light") === appearance && contrast(colors[0], headerBg) >= 4.5;
   });
 }
 
@@ -2486,6 +2603,29 @@ async function exerciseThemes(settings, url, popupUrl) {
     await assertTextContrast(records, proxyLabel, 'div:has(> table)');
     await assertTextContrast(records, `${dialog} button[role="switch"] span:last-child`, dialog);
     await assertTextContrast(records, `${dialog} h2`, dialog);
+    const expectedCardBg = appearance === "dark" ? "rgb(15, 15, 15)" : "rgb(255, 255, 255)";
+    const settingsCards = await evaluate(settings.id, `Array.from(document.querySelectorAll("main section"), (el) => ({
+      bg: getComputedStyle(el).backgroundColor,
+      radius: getComputedStyle(el).borderRadius,
+    }))`);
+    assert(settingsCards.length >= 2 && settingsCards.every((c) => c.bg === expectedCardBg && c.radius === "12px"), JSON.stringify(settingsCards));
+    const recordsSurfaces = await evaluate(records.id, `(() => {
+      const card = (sel) => {
+        const el = document.querySelector(sel);
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, radius: s.borderRadius };
+      };
+      return {
+        setup: card('section[aria-label="Domain setup"]'),
+        table: card('[aria-label="DNS Records table"]'),
+        dialog: card('${dialog}'),
+        input: card('${dialog} input[name="content"]'),
+      };
+    })()`);
+    assert.deepEqual(recordsSurfaces.setup, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.table, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.dialog, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.input, { bg: expectedCardBg, radius: "6px" });
     await pressKey(records.id, "Tab", 9);
     const focus = await evaluate(records.id, `(() => {
       const style = getComputedStyle(document.activeElement);
@@ -2815,20 +2955,78 @@ async function verifyExtensionIcons(output, tab) {
   console.log("manifest PNG icons and options SVG favicon verified");
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidPlaceholderBar = false }) {
+function verifyFontAssets(output) {
+  const assetsDir = resolve(output, "assets");
+  const assets = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
+  assert(assets.some((name) => /^inter-.*\.woff2$/i.test(name)), `Missing bundled Inter Variable woff2 files in ${assetsDir}`);
+  assert(assets.some((name) => /^jetbrains-mono-.*\.woff2$/i.test(name)), `Missing bundled JetBrains Mono Variable woff2 files in ${assetsDir}`);
+  for (const file of ["options.html", "popup.html", ...assets.filter((name) => name.endsWith(".css")).map((name) => join("assets", name))]) {
+    const content = readFileSync(resolve(output, file), "utf8");
+    assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content), false, `External font CDN reference found in ${file}`);
+  }
+}
+
+async function verifyBundledFonts(sessionId, { checkMono = false } = {}) {
+  const loaded = await evaluate(sessionId, `(async () => {
+    await document.fonts.ready;
+    const bodyStyle = getComputedStyle(document.body);
+    return {
+      sansFont: bodyStyle.fontFamily,
+      interLoaded: Array.from(document.fonts).some((f) => f.family.replaceAll('"', "") === "Inter Variable" && f.status === "loaded"),
+      monoLoaded: Array.from(document.fonts).some((f) => f.family.replaceAll('"', "") === "JetBrains Mono Variable" && f.status === "loaded"),
+    };
+  })()`);
+  assert.match(loaded.sansFont, /Inter Variable/, JSON.stringify(loaded));
+  assert.equal(loaded.interLoaded, true, `Inter Variable font failed to load: ${JSON.stringify(loaded)}`);
+  if (checkMono) assert.equal(loaded.monoLoaded, true, `JetBrains Mono Variable font failed to load: ${JSON.stringify(loaded)}`);
+}
+
+async function verifyDocsHeaderShell(sessionId) {
+  const header = await evaluate(sessionId, `(() => {
+    const el = document.querySelector("header");
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return {
+      position: style.position,
+      top: style.top,
+      height: rect.height,
+      left: rect.left,
+      right: rect.right,
+      viewportWidth: document.documentElement.clientWidth,
+      backdrop: style.backdropFilter || style.webkitBackdropFilter || "",
+    };
+  })()`);
+  assert(header, "Missing options header");
+  assert.equal(header.position, "sticky", JSON.stringify(header));
+  assert.equal(header.top, "0px", JSON.stringify(header));
+  assert(Math.abs(header.height - 56) <= 1, `Expected 56px Docs header height: ${JSON.stringify(header)}`);
+  assert(Math.abs(header.left) <= 1 && Math.abs(header.right - header.viewportWidth) <= 1, `Expected full-width header: ${JSON.stringify(header)}`);
+  assert.match(header.backdrop, /blur\(/, `Expected backdrop blur on Docs header: ${JSON.stringify(header)}`);
+}
+
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
     const svg = header.querySelector("svg");
     if (!svg) return { ok: false, reason: "missing svg" };
     const heading = header.querySelector("h1");
-    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && el.textContent?.trim() === "Cloudflare Toolkit");
+    const norm = (s) => s?.replace(/\\s+/g, " ").trim() ?? "";
+    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && norm(el.textContent) === "Cloudflare Toolkit");
     if (!label) return { ok: false, reason: "missing label" };
+    const wordmark = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "cloudflare");
+    const badge = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "toolkit");
+    const badgeStyle = badge ? getComputedStyle(badge) : null;
     const svgRect = svg.getBoundingClientRect();
     const labelRect = label.getBoundingClientRect();
     return {
       ok: true,
-      headingText: heading?.textContent?.trim() ?? null,
+      headingText: norm(heading?.textContent) || null,
+      wordmarkTransform: wordmark ? getComputedStyle(wordmark).textTransform : null,
+      badgeText: norm(badge?.textContent) || null,
+      badgeTransform: badgeStyle?.textTransform ?? null,
+      badgeBorderWidth: badgeStyle?.borderTopWidth ?? null,
       hasPlaceholderBar: Boolean(header.querySelector('span[aria-hidden="true"]')),
       hasInteractive: Boolean(svg.closest("a, button") || label.closest("a, button")),
       ariaHidden: svg.getAttribute("aria-hidden"),
@@ -2843,6 +3041,12 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
 
   assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
   if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
+  if (expectBrandBadge) {
+    assert.equal(result.wordmarkTransform, "uppercase", JSON.stringify(result));
+    assert.equal(result.badgeText?.toLowerCase(), "toolkit", JSON.stringify(result));
+    assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
+    assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
+  }
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
   assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
@@ -2863,7 +3067,26 @@ async function exerciseDashboard(output, url, popupUrl) {
     await expectAppearance(first, appearance);
   }
   await verifyExtensionIcons(output, first);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await verifyDocsHeaderShell(first.id);
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
+  const vaultCard = await evaluate(first.id, `(() => {
+    const section = document.querySelector("main section");
+    const cta = document.querySelector('main button[type="submit"]');
+    const secStyle = getComputedStyle(section);
+    const ctaStyle = getComputedStyle(cta);
+    return {
+      cardBg: secStyle.backgroundColor,
+      cardRadius: secStyle.borderRadius,
+      cardBorder: secStyle.borderTopWidth,
+      ctaRadius: parseFloat(ctaStyle.borderRadius),
+      ctaHeight: cta.getBoundingClientRect().height,
+    };
+  })()`);
+  assert.equal(vaultCard.cardBg, "rgb(255, 255, 255)", JSON.stringify(vaultCard));
+  assert.equal(vaultCard.cardRadius, "12px", JSON.stringify(vaultCard));
+  assert.equal(vaultCard.cardBorder, "1px", JSON.stringify(vaultCard));
+  assert(vaultCard.ctaRadius >= 999, `Vault CTA should be pill: ${JSON.stringify(vaultCard)}`);
+  assert(Math.abs(vaultCard.ctaHeight - 40) <= 1, `Vault CTA should be 40px: ${JSON.stringify(vaultCard)}`);
   await openThemeMenu(first, "System");
   await clickElement(first, themeItems, 1);
   await expectAppearance(first, "dark");
@@ -2879,7 +3102,8 @@ async function exerciseDashboard(output, url, popupUrl) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await verifyDocsHeaderShell(first.id);
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
@@ -3041,6 +3265,7 @@ try {
   const version = await send('Browser.getVersion');
   console.log(version.product);
   const output = resolve('.output/chrome-mv3');
+  verifyFontAssets(output);
   const manifest = JSON.parse(readFileSync(resolve(output, 'manifest.json')));
   const { id: extensionId } = await send('Extensions.loadUnpacked', { path: output });
   const popupUrl = `chrome-extension://${extensionId}/${manifest.action.default_popup}`;
@@ -3086,13 +3311,14 @@ try {
         h: box.height, x: box.x + box.width / 2, y: box.y + box.height / 2 };
     })()`));
     assert.equal(details.text, 'Open Cloudflare Toolkit');
-    assert.equal(details.bg, 'rgb(255, 94, 31)');
-    assert.equal(details.fg, 'rgb(23, 23, 23)');
-    assert.equal(details.popupBg, 'rgb(249, 247, 246)');
-    assert.equal(details.radius, '8px');
-    assert.equal(details.border, 'rgb(23, 23, 23)');
-    assert(details.h >= 44, JSON.stringify(details));
-    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true });
+    assert.equal(details.bg, 'rgb(255, 94, 30)');
+    assert.equal(details.fg, 'rgb(255, 251, 245)');
+    assert.equal(details.popupBg, 'rgb(252, 252, 252)');
+    assert(parseFloat(details.radius) >= 999, `Expected pill radius on CTA: ${JSON.stringify(details)}`);
+    assert.equal(details.border, 'rgba(0, 0, 0, 0)');
+    assert(Math.abs(details.h - 40) <= 1, `Expected 40px popup CTA height: ${JSON.stringify(details)}`);
+    await verifyBundledFonts(sessionId);
+    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, expectBrandBadge: true });
 
     if (method === 'keyboard') {
       for (const tab of [toolbar, options]) {
@@ -3130,7 +3356,7 @@ try {
           width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor,
           style: style.outlineStyle };
       })()`);
-      assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(23, 23, 23)', style: 'solid' });
+      assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(24, 24, 24)', style: 'solid' });
       assert.equal(await evaluate(options.id, 'document.hasFocus()'), false);
       await pressKey(sessionId, 'Enter', 13);
     } else {
@@ -3151,6 +3377,7 @@ try {
     await send('Target.closeTarget', { targetId: opened.targetId });
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
+    await eventually('toolbar popup closed', async () => !(await targets()).some(target => target.targetId === popup.targetId));
   }
   const backupPath = restoreOnly
     ? await createToolkitBackupFixture(dashboardUrl)

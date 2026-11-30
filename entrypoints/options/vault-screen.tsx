@@ -14,7 +14,7 @@ export function VaultScreen({ create }: { create: boolean }) {
 
   return (
     <main className="mx-auto max-w-lg px-4 py-12 sm:px-8 sm:py-20">
-      <section className="grid gap-5 rounded-lg border border-border bg-background p-6 sm:p-8">
+      <section className="grid gap-5 rounded-xl border border-border bg-card p-6 sm:p-8">
         <div className="grid gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">{create ? "Set up your vault" : "Unlock your vault"}</h1>
           <p className="text-sm text-muted-foreground">
@@ -37,7 +37,7 @@ export function VaultScreen({ create }: { create: boolean }) {
           {create && <Field label="Confirm vault password" name="confirmation" type="password" required autoComplete="new-password" />}
           {create && <p className="text-sm text-muted-foreground">Use at least 12 characters. Keep a copy of your API tokens in case you forget this password.</p>}
           {error && <ErrorMessage message={error} />}
-          <Button type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
+          <Button size="lg" type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
         </form>
         {create
           ? <Button ref={restoreButton} className="justify-self-start" type="button" variant="outline"

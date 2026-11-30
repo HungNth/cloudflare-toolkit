@@ -1,132 +1,198 @@
 ---
 version: alpha
-name: Cloudflare
-slug: cloudflare
-source: 'https://www.cloudflare.com/'
-extractedAt: '2026-05-19'
-description: 'Internet-infrastructure brand system led by Cloudflare orange, taut grotesk typography, pale technical surfaces, slim borders, tiny radii, and diagrammatic product modules that make networking feel fast, precise, and industrial rather than soft SaaS.'
+name: Cloudflare Developer Docs (Nimbus)
+slug: cloudflare-docs-nimbus
+source: 'https://developers.cloudflare.com/'
+extractedAt: '2026-11-30'
+description: 'Utility-driven technical documentation and developer workspace design system led by neutral monochrome surfaces in Light and Dark modes, Cloudflare orange pill actions, bundled Inter Variable and JetBrains Mono Variable typography, hairline borders, and high-contrast accessible status indicators.'
 
 colors:
-  primary: '#ff5e1f'
-  accent: '#ff7038'
-  accentHover: '#ff7038'
-  accentPressed: '#d63c01'
-  ink: '#171717'
-  body: '#262626'
-  muted: '#737373'
-  canvas: '#ffffff'
-  surface: '#fdfdfc'
-  surfaceAlt: '#f9f7f6'
-  border: '#f0f0f0'
-  borderStrong: '#f0e3de'
-  link: '#ff5e1f'
-  success: '#00bd7d'
-  warning: '#ff9910'
-  error: '#ff3008'
-  footerBg: '#151414'
-  footerSurface: '#191817'
-  footerInk: '#f0e3de'
-  signature-coral: '#ff5e1f'
-  signature-coral-bright: '#ff7038'
-  product-compute: '#0a95ff'
-  product-ai: '#00bd7d'
-  product-blue: '#4b73ff'
-  warm-hairline: '#f0e3de20'
-  on-primary: '#171717'
-  on-dark: '#fafafa'
+  primary: '#ff5e1e'
+  primaryOklch: 'oklch(68.7% 0.208 38.8)'
+  primaryHover: '#ff7037'
+  primaryHoverOklch: 'oklch(71.1% 0.188 40.4)'
+  primaryPressed: '#d63c01'
+  primaryPressedOklch: 'oklch(58.2% 0.198 36.1)'
+  primaryForeground: '#fffbf5'
+  primaryForegroundOklch: 'oklch(99% 0.009 78.3)'
+
+  light:
+    background: '#fcfcfc'
+    backgroundOklch: 'oklch(99% 0 0)'
+    foreground: '#181818'
+    foregroundOklch: 'oklch(21% 0 0)'
+    card: '#ffffff'
+    cardOklch: 'oklch(100% 0 0)'
+    muted: '#fafafa'
+    mutedOklch: 'oklch(98.5% 0 0)'
+    mutedForeground: '#737373'
+    mutedForegroundOklch: 'oklch(55.6% 0 0)'
+    proxyMuted: '#666666'
+    proxyMutedOklch: 'oklch(51.0% 0 0)'
+    accent: '#f4f4f4'
+    accentOklch: 'oklch(96.7% 0 0)'
+    surfaceSunken: '#f7f7f7'
+    surfaceSunkenOklch: 'oklch(97.5% 0 0)'
+    border: '#e4e4e4'
+    borderOklch: 'oklch(92% 0 0)'
+    borderStrong: '#d4d4d4'
+    borderStrongOklch: 'oklch(87% 0 0)'
+    link: '#be3c04'
+    linkOklch: 'oklch(55.05% 0.178 37.3)'
+    info: '#0050b5'
+    infoOklch: 'oklch(45.6% 0.174 258.7)'
+    infoMuted: '#eff4fd'
+    infoMutedOklch: 'oklch(96.6% 0.013 262.4)'
+    success: '#006121'
+    successOklch: 'oklch(42.9% 0.126 147.4)'
+    successMuted: '#eff8f1'
+    successMutedOklch: 'oklch(97.0% 0.013 152.6)'
+    warning: '#944500'
+    warningOklch: 'oklch(48.4% 0.126 51.3)'
+    warningMuted: '#fbf5ec'
+    warningMutedOklch: 'oklch(97.2% 0.014 78.3)'
+    danger: '#a9131f'
+    dangerOklch: 'oklch(47.0% 0.180 25.0)'
+    dangerMuted: '#fef0ee'
+    dangerMutedOklch: 'oklch(96.6% 0.015 27.3)'
+    focusRing: '#181818'
+    focusRingOklch: 'oklch(20.9% 0 0)'
+
+  dark:
+    background: '#141414'
+    backgroundOklch: 'oklch(19.2% 0 0)'
+    foreground: '#f0e3de'
+    foregroundOklch: 'oklch(92.5% 0.016 42.4)'
+    card: '#0f0f0f'
+    cardOklch: 'oklch(16.8% 0 0)'
+    muted: '#252525'
+    mutedOklch: 'oklch(26.4% 0 0)'
+    mutedForeground: '#a1a1a1'
+    mutedForegroundOklch: 'oklch(70.8% 0 0)'
+    proxyMuted: '#a1a1a1'
+    proxyMutedOklch: 'oklch(70.8% 0 0)'
+    accent: '#262626'
+    accentOklch: 'oklch(26.9% 0 0)'
+    surfaceSunken: '#070707'
+    surfaceSunkenOklch: 'oklch(13% 0 0)'
+    border: '#2a2a2a'
+    borderOklch: 'oklch(28.5% 0 0)'
+    borderStrong: '#404040'
+    borderStrongOklch: 'oklch(37.1% 0 0)'
+    link: '#ff7037'
+    linkOklch: 'oklch(71.1% 0.188 40.4)'
+    info: '#79b1f9'
+    infoOklch: 'oklch(75.1% 0.120 255.2)'
+    infoMuted: '#09111e'
+    infoMutedOklch: 'oklch(17.7% 0.030 259.7)'
+    success: '#69ba7c'
+    successOklch: 'oklch(72.1% 0.121 150.1)'
+    successMuted: '#08140b'
+    successMutedOklch: 'oklch(17.6% 0.026 151.3)'
+    warning: '#dcaf61'
+    warningOklch: 'oklch(77.9% 0.110 79.8)'
+    warningMuted: '#1a1207'
+    warningMutedOklch: 'oklch(18.9% 0.024 75.0)'
+    danger: '#f07f77'
+    dangerOklch: 'oklch(72.1% 0.140 25.3)'
+    dangerMuted: '#1b0a09'
+    dangerMutedOklch: 'oklch(17.1% 0.030 24.4)'
+    focusRing: '#f0e3de'
+    focusRingOklch: 'oklch(92.5% 0.016 42.4)'
 
 typography:
-  display:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 64px
-    fontWeight: 500
-    lineHeight: 0.99
-    letterSpacing: '-0.025em'
-  hero:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 56px
-    fontWeight: 500
-    lineHeight: 0.99
-    letterSpacing: '-0.025em'
-  headline-lg:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 56px
-    fontWeight: 500
-    lineHeight: 1
-    letterSpacing: '-0.025em'
-  title-lg:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 48px
-    fontWeight: 500
-    lineHeight: 1
-    letterSpacing: '-0.025em'
-  title-md:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 32px
-    fontWeight: 500
-    lineHeight: 1
-    letterSpacing: '-0.025em'
-  title-sm:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 24px
-    fontWeight: 500
-    lineHeight: 1.2
-    letterSpacing: '-0.025em'
-  body:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 16px
-    fontWeight: 400
-    lineHeight: 1.2
-    letterSpacing: '-0.0025em'
-  body-relaxed:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 15px
-    fontWeight: 400
-    lineHeight: 1.75
-    letterSpacing: '-0.0025em'
-  label:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 14px
-    fontWeight: 500
-    lineHeight: 1.15
-    letterSpacing: '-0.01em'
-  button:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 16px
-    fontWeight: 500
-    lineHeight: 1.2
-    letterSpacing: '-0.01em'
-  caption:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 13px
-    fontWeight: 400
-    lineHeight: 1.5
-    letterSpacing: '0em'
-  legal:
-    fontFamily: '"FT Kunst Grotesk", sans-serif'
-    fontSize: 12px
-    fontWeight: 400
-    lineHeight: 1.5
-    letterSpacing: '0em'
-  code:
-    fontFamily: '"Apercu Mono Pro", monospace'
-    fontSize: 10px
-    fontWeight: 700
-    lineHeight: 1.3
-    letterSpacing: '0em'
-  docs-display:
-    fontFamily: 'system-ui, sans-serif'
-    fontSize: 42px
+  stacks:
+    sans: '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+    sansFeatures: '"cv02", "cv03", "cv04", "cv11"'
+    mono: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace'
+  h1:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 35px
     fontWeight: 600
     lineHeight: 1.2
+    letterSpacing: '-0.025em'
+  h2:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 20.8px
+    fontWeight: 600
+    lineHeight: 1.3
+    letterSpacing: '-0.015em'
+  h3:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 17.6px
+    fontWeight: 600
+    lineHeight: 1.35
+    letterSpacing: '-0.01em'
+  body:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.5
+    letterSpacing: '0em'
+  ui:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.4
+    letterSpacing: '0em'
+  ui-medium:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.4
+    letterSpacing: '0em'
+  nav:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 13px
+    fontWeight: 500
+    lineHeight: 1.4
+    letterSpacing: '0em'
+  nav-active:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 13px
+    fontWeight: 600
+    lineHeight: 1.4
+    letterSpacing: '0em'
+  table-header:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 13px
+    fontWeight: 600
+    lineHeight: 1.4
+    letterSpacing: '0em'
+  sidebar-label:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 11px
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: '0.05em'
+    textTransform: 'uppercase'
+  badge:
+    fontFamily: '{typography.stacks.sans}'
+    fontSize: 11px
+    fontWeight: 600
+    lineHeight: 1
+    letterSpacing: '0.08em'
+    textTransform: 'uppercase'
+  mono:
+    fontFamily: '{typography.stacks.mono}'
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.5
     letterSpacing: '0em'
 
 rounded:
-  sm: 3px
-  md: 8px
-  lg: 12px
-  xl: 16px
+  sm: 4px
+  md: 6px
+  lg: 8px
+  xl: 12px
   pill: 9999px
+
+shadows:
+  xs: '0 1px 2px rgba(0, 0, 0, 0.05)'
+  sm: '0 1px 2px rgba(0, 0, 0, 0.04)'
+  md: '0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04)'
+  lg: '0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04)'
+  darkLg: '0 4px 12px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.2)'
 
 spacing:
   xs: 4px
@@ -134,318 +200,177 @@ spacing:
   md: 16px
   lg: 24px
   xl: 40px
-  section: 96px
+  headerHeight: 56px
+  sidebarWidth: 224px
+  contentMaxWidth: 1536px
 
 components:
   button-primary:
     backgroundColor: '{colors.primary}'
-    textColor: '{colors.on-primary}'
-    typography: '{typography.button}'
-    rounded: '{rounded.lg}'
-    padding: '12px 20px'
-  button-primary-active:
-    backgroundColor: '{colors.accentPressed}'
-    textColor: '{colors.on-primary}'
-    rounded: '{rounded.lg}'
-  button-secondary:
-    backgroundColor: '{colors.canvas}'
-    textColor: '{colors.ink}'
-    typography: '{typography.button}'
-    rounded: '{rounded.lg}'
-    padding: '12px 20px'
+    hoverBackgroundColor: '{colors.primaryHover}'
+    pressedBackgroundColor: '{colors.primaryPressed}'
+    textColor: '{colors.primaryForeground}'
+    borderColor: 'transparent'
+    rounded: '{rounded.pill}'
+    shadow: '{shadows.xs}'
+    height: '36px (standard), 40px (popup/Vault primary CTA)'
+  button-outline:
+    backgroundColor: 'card'
+    hoverBackgroundColor: 'accent'
+    borderColor: 'border'
+    hoverBorderColor: 'borderStrong'
+    textColor: 'foreground'
+    rounded: '{rounded.pill}'
+    shadow: '{shadows.xs}'
+    height: '36px (standard), 24px (compact xs Copy)'
   button-ghost:
     backgroundColor: 'transparent'
-    textColor: '{colors.ink}'
-    typography: '{typography.button}'
+    hoverBackgroundColor: 'accent'
+    textColor: 'foreground'
     rounded: '{rounded.lg}'
-    padding: '12px 20px'
-  button-dark:
-    backgroundColor: '{colors.footerBg}'
-    textColor: '{colors.on-dark}'
-    typography: '{typography.button}'
+    height: '36px'
+  button-icon:
+    backgroundColor: 'transparent'
+    hoverBackgroundColor: 'accent'
+    textColor: 'mutedForeground -> foreground'
     rounded: '{rounded.lg}'
-    padding: '12px 20px'
-  button-pricing-pill:
-    backgroundColor: '{colors.surface}'
-    textColor: '{colors.body}'
-    typography: '{typography.label}'
-    rounded: '{rounded.pill}'
-    padding: '6px 12px'
-  hero-card:
-    backgroundColor: '{colors.canvas}'
-    borderColor: '{colors.border}'
-    rounded: '{rounded.sm}'
-    shadow: 'none'
-    padding: '24px'
-  feature-card:
-    backgroundColor: '{colors.surface}'
-    borderColor: '{colors.border}'
-    rounded: '{rounded.md}'
-    shadow: '0 1px 3px rgba(0,0,0,0.08)'
-    padding: '24px'
-  pricing-card:
-    backgroundColor: '{colors.canvas}'
-    borderColor: '{colors.border}'
-    rounded: '{rounded.sm}'
-    shadow: 'none'
-    padding: '24px'
-  pricing-chip:
-    backgroundColor: '{colors.surfaceAlt}'
-    borderColor: '{colors.borderStrong}'
-    rounded: '{rounded.md}'
-    padding: '4px 10px'
-  nav-shell:
-    backgroundColor: '{colors.canvas}'
-    textColor: '{colors.ink}'
-    borderColor: '{colors.border}'
-    rounded: '0px'
-    padding: '16px 24px'
-  nav-dropdown:
-    backgroundColor: '{colors.canvas}'
-    borderColor: '{colors.border}'
-    rounded: '{rounded.md}'
-    shadow: '0 1px 3px rgba(0,0,0,0.08)'
-    padding: '16px'
+    size: '36px (icon-lg), 32px (icon), 28px (icon-sm), 24px (icon-xs)'
   input-default:
-    backgroundColor: '{colors.canvas}'
-    borderColor: '{colors.border}'
-    textColor: '{colors.body}'
-    typography: '{typography.body}'
+    backgroundColor: 'card'
+    borderColor: 'border'
+    focusBorderColor: '{colors.primary}'
+    textColor: 'foreground'
+    placeholderColor: 'mutedForeground'
     rounded: '{rounded.md}'
-    padding: '10px 14px'
-  footer-shell:
-    backgroundColor: '{colors.footerBg}'
-    textColor: '{colors.footerInk}'
-    borderColor: '{colors.warm-hairline}'
-    rounded: '0px'
-    padding: '48px 24px'
-  product-pill:
-    backgroundColor: '{colors.surfaceAlt}'
-    borderColor: '{colors.borderStrong}'
-    textColor: '{colors.body}'
-    rounded: '{rounded.pill}'
-    padding: '6px 12px'
-  network-diagram-module:
-    backgroundColor: '{colors.canvas}'
-    borderColor: '{colors.primary}'
-    rounded: '{rounded.sm}'
-    shadow: 'none'
-    padding: '16px'
+    height: '36px'
+  header-shell:
+    backgroundColor: 'card / 80%'
+    backdropFilter: 'blur(16px)'
+    borderBottomColor: 'border'
+    height: '56px'
+    position: 'sticky top-0'
+  sidebar-shell:
+    backgroundColor: 'background'
+    borderRightColor: 'border'
+    width: '224px (desktop)'
+    position: 'sticky top-14'
+  sidebar-link:
+    rounded: '{rounded.lg}'
+    height: '36px'
+    padding: '4px 12px'
+    typography: '{typography.nav}'
+    activeBackgroundColor: 'accent'
+    activeTypography: '{typography.nav-active}'
+  card-panel:
+    backgroundColor: 'card'
+    borderColor: 'border'
+    rounded: '{rounded.xl}'
+    padding: '16px – 24px'
+  data-table:
+    containerBackgroundColor: 'card'
+    containerBorderColor: 'border'
+    containerRounded: '{rounded.xl}'
+    headerBackgroundColor: 'muted'
+    headerTypography: '{typography.table-header}'
+    stripedEvenRowBackgroundColor: 'accent (when rows >= 5)'
+  alert-banner:
+    dangerBackgroundColor: 'dangerMuted'
+    dangerTextColor: 'danger'
+    noticeBackgroundColor: 'muted'
+    borderColor: 'border'
+    rounded: '{rounded.lg} / {rounded.xl}'
 ---
 
 **Overview**
 
-Cloudflare's visual identity is a mix of industrial infrastructure branding and polished product marketing. The system is led by `{colors.primary}` `#ff5e1f`, but the orange is not used like a soft consumer accent; it is deployed as a sharp operational signal against quiet warm-white surfaces, thin borders, and dense information modules. The result feels fast, exact, engineered, and a little physical, almost like schematics translated into marketing UI.
-
-There are at least three visible modes. The marketing mode is expressive: oversized grotesk headlines, orange keylines, and hero compositions built from product diagrams and modular tiles. The pricing and product mode is more tabular and comparative, using cards, pills, segmented tabs, and fine borders to make complex offerings scannable. The docs mode shifts into a more utility-driven shell with system-facing typography, darker neutrals, search-first navigation, and stronger reading rhythms, but it still inherits the orange accent and disciplined spacing logic.
-
-What makes the brand recognizable is not just the orange. It is the combination of tight headline tracking, small radii, pale surfaces, sparse shadows, and diagram-like product modules that imply network paths, protection layers, and edge locations. Even when the UI is dense, it avoids looking cluttered because the hierarchy comes from scale, contrast, and modular repetition rather than decorative effects.
+Cloudflare Developer Docs (`https://developers.cloudflare.com/`) runs on the **Nimbus** design system: a crisp, neutral monochrome utility shell accented sparingly by Cloudflare orange (`#ff5e1e`). Unlike consumer SaaS templates or the marketing homepage, Nimbus separates structure from content using pure neutral surfaces (`#fcfcfc` / `#ffffff` in Light; `#141414` / `#0f0f0f` in Dark with zero chroma) and hairline borders (`#e4e4e4` in Light; `#2a2a2a` in Dark), while reserving warm `#f0e3de` for Dark mode body/heading ink and `#ff5e1e` for primary pill CTAs and active highlights.
 
 Key Characteristics:
 
-- Use `{colors.primary}` as a decisive signal color, not a wash across the whole interface.
-- Pair big, tightly tracked grotesk headlines with restrained body copy in `{typography.body}`.
-- Favor tiny to medium corners such as `{rounded.sm}` and `{rounded.md}` over plush SaaS rounding.
-- Build hierarchy with modules, borders, and layout rhythm instead of heavy shadow stacks.
-- Let pale warm surfaces and hairline borders create the "technical paper" backdrop.
-- Treat product visuals as network schematics: chips, lanes, cards, nodes, and comparative panels.
-- Keep dark mode or footer zones dense and warm rather than glossy or neon.
+- Keep page backgrounds slightly tinted off pure black/white (`#fcfcfc` Light, `#141414` Dark) so crisp `card` surfaces (`#ffffff` Light, `#0f0f0f` Dark) and `muted` table headers (`#fafafa` Light, `#252525` Dark) stand out cleanly with `1px` borders.
+- Pair local `Inter Variable` (with OpenType features `cv02`, `cv03`, `cv04`, `cv11`) for UI with `JetBrains Mono Variable` for technical identifiers, hostnames, and record content.
+- Use `rounded-full` pills without black borders for main action buttons (primary orange CTA `#ff5e1e` with `#fffbf5` warm white ink, outline buttons on `card`), while keeping `rounded-lg` (`8px`) on icon buttons, compact inline buttons, and sidebar links, `rounded-xl` (`12px`) on cards/tables/dialogs, and `rounded-md` (`6px`) on inputs/selects.
+- Use translucent blurred sticky navigation (`56px` height) and a docked full-height left sidebar (`224px` wide with a `border-r` divider) pinned to the viewport edges on desktop, keeping content readable inside a capped workspace on the right.
 
 **Colors**
 
-Primary & Action
+Nimbus defines colors in OKLCH on `developers.cloudflare.com`; the extension uses matching exact sRGB hex tokens so computed `rgb(...)` values are deterministic and accessible across Light and Dark modes.
 
-- `{colors.primary}` `#ff5e1f` is the core Cloudflare orange. It drives primary buttons, important links, highlighted numbers, diagram edges, and key product callouts.
-- `{colors.accent}` `#ff7038` is the brighter hover state and secondary orange highlight. It appears where the brand needs a little more energy without changing hue families.
-- `{colors.accentPressed}` `#d63c01` is the pressed or dark-accent orange used in active states and darker orange fields. It keeps interactions feeling crisp rather than washed out.
-- `{colors.link}` `#ff5e1f` doubles as the text-link color on marketing surfaces, reinforcing that navigation and action belong to the same signal family.
+Brand & Action
 
-Surfaces
+- `primary` `#ff5e1e` (`oklch(68.7% 0.208 38.8)`): core Cloudflare orange for primary pill buttons and selected controls.
+- `primaryHover` `#ff7037` (`oklch(71.1% 0.188 40.4)`): bright orange hover state for primary actions.
+- `primaryPressed` `#d63c01`: active/pressed state for primary buttons.
+- `primaryForeground` `#fffbf5` (`oklch(99% 0.009 78.3)`): warm white label on orange CTAs (matching live Docs without black button borders).
+- `link`: `#be3c04` (`oklch(55.05% 0.178 37.3)`) in Light mode and `#ff7037` (`oklch(71.1% 0.188 40.4)`) in Dark mode so links and `Proxied` indicators maintain `>= 4.5:1` contrast against both `card` and `accent` surfaces.
 
-- `{colors.canvas}` `#ffffff` is the default page ground for the marketing site. It gives the system a bright, open field where orange can carry most of the emphasis.
-- `{colors.surface}` `#fdfdfc` is a near-white utility surface used for cards, pricing plates, and contained panels that need separation without obvious tint.
-- `{colors.surfaceAlt}` `#f9f7f6` is a warmer alternate plane. It supports chips, pricing comparators, and subtle background shifts that feel material rather than gray.
-- `{colors.footerBg}` `#151414` is the primary dark surface. It appears in footer and dark-section contexts where the brand becomes denser and more infrastructural.
-- `{colors.footerSurface}` `#191817` is a nearby dark step used when dark sections need layering without large tonal jumps.
+Surfaces & Borders
 
-Neutrals & Text
+- Light surfaces: `background` `#fcfcfc`, `card` `#ffffff`, `muted` `#fafafa`, `accent` `#f4f4f4`, `surfaceSunken` `#f7f7f7`, `border` `#e4e4e4`, `borderStrong` `#d4d4d4`.
+- Dark surfaces: `background` `#141414`, `card` `#0f0f0f`, `muted` `#252525`, `accent` `#262626`, `surfaceSunken` `#070707`, `border` `#2a2a2a`, `borderStrong` `#404040`.
 
-- `{colors.ink}` `#171717` is the strongest dark text and interface ink. It is used for high-emphasis headings and control labels.
-- `{colors.body}` `#262626` is the working text color for paragraphs, data labels, and default UI copy. It is softer than `{colors.ink}` but still firm.
-- `{colors.muted}` `#737373` is the subdued neutral for helper text, secondary metadata, and less prominent labels.
-- `{colors.border}` `#f0f0f0` is the cool, clean hairline border used on many cards and shells in light contexts.
-- `{colors.borderStrong}` `#f0e3de` is the warmer border tone that appears in places where Cloudflare wants a slightly more branded, paper-like edge.
-- `{colors.warm-hairline}` `#f0e3de20` is a translucent warm divider used especially in dark regions and subtle separators.
-- `{colors.footerInk}` `#f0e3de` keeps text in dark sections warm rather than pure white, which helps the brand avoid harsh contrast.
+Text & Semantic Status
 
-Semantic
-
-- `{colors.success}` `#00bd7d` appears for AI/product success and positive status accents. It is vivid but narrow in use, functioning as a product lane rather than a replacement brand color.
-- `{colors.warning}` `#ff9910` is used sparingly for cautionary or highlighted operational states.
-- `{colors.error}` `#ff3008` is a saturated failure or alert red-orange. Its proximity to the brand hue makes it feel native to the system.
-
-Brand-specific signatures
-
-- `{colors.signature-coral}` and `{colors.signature-coral-bright}` formalize the orange pair that makes Cloudflare recognizable at a glance.
-- `{colors.product-compute}` `#0a95ff` and `{colors.product-blue}` `#4b73ff` are used as product-lane colors for compute, networking, and docs-side accents. They broaden the system without diluting the orange-led brand.
-- `{colors.product-ai}` `#00bd7d` marks AI and smart-platform moments, usually as a lane or badge rather than a full-surface theme.
-- `{colors.on-primary}` `#171717` is notable: many orange buttons use dark text instead of white, which preserves edge clarity and keeps the orange bright.
-- `{colors.on-dark}` `#fafafa` is reserved for dark backgrounds, but Cloudflare often warms surrounding text with `{colors.footerInk}` to avoid a cold, stark dark mode.
+- Light text & status: `foreground` `#181818`, `mutedForeground` `#737373`, `proxyMuted` `#666666` (`DNS only` indicator ensuring `>= 4.5:1` contrast even on `accent` `#f4f4f4` striped rows), `info` `#0050b5` (`infoMuted` `#eff4fd`), `success` `#006121` (`successMuted` `#eff8f1`), `warning` `#944500` (`warningMuted` `#fbf5ec`), `danger` `#a9131f` (`dangerMuted` `#fef0ee`).
+- Dark text & status: `foreground` `#f0e3de` (warm ink matching Docs dark mode), `mutedForeground` `#a1a1a1`, `info` `#79b1f9` (`infoMuted` `#09111e`), `success` `#69ba7c` (`successMuted` `#08140b`), `warning` `#dcaf61` (`warningMuted` `#1a1207`), `danger` `#f07f77` (`dangerMuted` `#1b0a09`).
+- Focus ring: solid `2px` outline using `--foreground` (`#181818` Light / `#f0e3de` Dark) with `2px` offset (`>= 3:1` contrast).
 
 **Typography**
 
-Cloudflare's marketing system uses `"FT Kunst Grotesk", sans-serif` as its main voice, with an alternate override path for `"STK Bureau Sans", sans-serif`. The docs environment shifts closer to system UI typography for reading utility, while code uses `"Apercu Mono Pro", monospace`.
+Bundle `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` locally with the extension so rendering matches `developers.cloudflare.com` offline without CDN requests, with `system-ui` and `ui-monospace` fallbacks. Enable `font-feature-settings: "cv02", "cv03", "cv04", "cv11"` on the root sans stack.
 
-| Token                       | Family           | Size | Weight | Line-height | Letter-spacing |
-| --------------------------- | ---------------- | ---: | -----: | ----------: | -------------: |
-| `{typography.display}`      | FT Kunst Grotesk | 64px |    500 |        0.99 |       -0.025em |
-| `{typography.hero}`         | FT Kunst Grotesk | 56px |    500 |        0.99 |       -0.025em |
-| `{typography.headline-lg}`  | FT Kunst Grotesk | 56px |    500 |        1.00 |       -0.025em |
-| `{typography.title-lg}`     | FT Kunst Grotesk | 48px |    500 |        1.00 |       -0.025em |
-| `{typography.title-md}`     | FT Kunst Grotesk | 32px |    500 |        1.00 |       -0.025em |
-| `{typography.title-sm}`     | FT Kunst Grotesk | 24px |    500 |        1.20 |       -0.025em |
-| `{typography.body}`         | FT Kunst Grotesk | 16px |    400 |        1.20 |      -0.0025em |
-| `{typography.body-relaxed}` | FT Kunst Grotesk | 15px |    400 |        1.75 |      -0.0025em |
-| `{typography.label}`        | FT Kunst Grotesk | 14px |    500 |        1.15 |        -0.01em |
-| `{typography.button}`       | FT Kunst Grotesk | 16px |    500 |        1.20 |        -0.01em |
-| `{typography.caption}`      | FT Kunst Grotesk | 13px |    400 |        1.50 |            0em |
-| `{typography.legal}`        | FT Kunst Grotesk | 12px |    400 |        1.50 |            0em |
-| `{typography.code}`         | Apercu Mono Pro  | 10px |    700 |        1.30 |            0em |
-| `{typography.docs-display}` | system-ui        | 42px |    600 |        1.20 |            0em |
+| Role              | Family                  | Size   | Weight  | Line-height | Letter-spacing |
+| ----------------- | ----------------------- | -----: | ------: | ----------: | -------------: |
+| `h1`              | Inter Variable          | 35px   | 600     | 1.20        | -0.025em       |
+| `h2`              | Inter Variable          | 20.8px | 600     | 1.30        | -0.015em       |
+| `h3`              | Inter Variable          | 17.6px | 600     | 1.35        | -0.01em        |
+| `body`            | Inter Variable          | 16px   | 400     | 1.50        | 0em            |
+| `ui` / `ui-medium`| Inter Variable          | 14px   | 400–500 | 1.40        | 0em            |
+| `nav` / `table-hd`| Inter Variable          | 13px   | 500–600 | 1.40        | 0em            |
+| `sidebar-label`   | Inter Variable          | 11px   | 500     | 1.30        | +0.05em (CAPS) |
+| `badge`           | Inter Variable          | 11px   | 600     | 1.00        | +0.08em (CAPS) |
+| `mono`            | JetBrains Mono Variable | 14px   | 400     | 1.50        | 0em            |
 
-Principles:
+**Layout & Elevation**
 
-- Track display copy tightly. The recurring `-0.025em` is central to the brand's compressed, infrastructural tone.
-- Keep headline weights moderate rather than black. Most large titles sit at `500`, which feels precise instead of loud.
-- Split reading modes by context: grotesk for brand marketing, system UI for docs, mono for compact technical labels.
-- Let body copy breathe through line-height shifts, not big size jumps. Marketing body is compact, editorial and docs copy becomes more relaxed.
-- Use medium-weight labels and buttons to sharpen controls without resorting to all-caps branding everywhere.
-
-**Layout**
-
-The visible spacing scale centers on `{spacing.xs}` `4px`, `{spacing.sm}` `8px`, `{spacing.md}` `16px`, `{spacing.lg}` `24px`, and `{spacing.xl}` `40px`, with major section padding around `{spacing.section}` `96px` on desktop. Repeated utility classes and modules suggest a max-width around `1200px` for standard content regions, while some hero blocks stretch wider to approximately `1080px` for headline content. Grid behavior is modular: single-column on small screens, then quick transitions into two-, three-, or twelve-column arrangements for feature and pricing surfaces.
-
-Whitespace is disciplined rather than luxurious. Cloudflare does not rely on huge empty voids; instead it uses consistent gutters, repeated card padding, and strong block segmentation to make dense information readable. Even large hero sections tend to be structured as grouped modules, lanes, and plates rather than free-floating copy.
-
-**Elevation & Depth**
-
-Cloudflare is mostly flat. The dominant depth model is border-led rather than shadow-led, and many marketing cards use `shadow: none` or only a minimal `0 1px 3px rgba(0,0,0,0.08)` treatment. This keeps the interface feeling engineered and diagrammatic instead of tactile or app-store glossy.
-
-When depth appears, it is subtle and usually serves containment, not drama. Hierarchy comes from orange keylines, alternating pale surfaces, scale changes, and nested modules. Dark sections and animated product visuals sometimes add glow-like effects around orange beams or activity states, but those are product storytelling devices, not general UI chrome.
+- Full-width header (`56px` / `3.5rem`) sticks to top (`z-30`) with `card` at `80%` opacity + `backdrop-blur-lg` and a `border-b` hairline.
+- Desktop options workspace places a sticky `224px` (`14rem`) left sidebar (`border-r`) flush against the left edge and a flexible `<main>` column on the right whose inner workspace caps at `1536px` (`max-w-screen-2xl`) and centers comfortably on ultra-wide screens.
+- Narrow viewports (`< 768px`) collapse the sidebar cleanly above `<main>` without horizontal page overflow; table horizontal scrolling stays inside the table region.
+- Depth is border-led: flat `card` panels (`12px` radius, `1px` border), `shadow-xs` on pill buttons, and restrained `shadow-lg` only on floating overlays (menus, comboboxes, popovers, dialogs).
 
 **Components**
 
-Buttons
-
-- `{components.button-primary}` is a warm orange CTA with dark text, medium weight typography, and a rounded rectangle shape. It appears in the global nav, hero CTAs, and pricing actions where Cloudflare wants a decisive but still technical call to action.
-- `{components.button-primary-active}` deepens the orange rather than switching hue. The darker active state reinforces firmness and keeps interaction feedback within the brand range.
-- `{components.button-secondary}` is usually a white or pale-surface companion with dark text and the same general geometry as the primary button. It is used beside primary CTAs so comparison happens through fill, not shape.
-- `{components.button-ghost}` strips the fill away and relies on typography plus layout position. It works best in nav and contextual action clusters where Cloudflare wants low-friction secondary movement.
-- `{components.button-dark}` appears in dark sections and footer-like zones. It preserves the same general proportions while switching to `{colors.on-dark}` to keep continuity across visual modes.
-- `{components.button-pricing-pill}` is a smaller capsule used for category selection, plan segmentation, or compact control states. This is more utility chip than hero CTA.
-
-Cards & Containers
-
-- `{components.hero-card}` is the baseline story module: white ground, hairline border, tiny corner, and zero drama. It lets diagrams, metrics, and labels do the expressive work.
-- `{components.feature-card}` adds a little more separation through `{colors.surface}` and a restrained shadow. It is still crisp, but more contained for educational or explainer content.
-- `{components.pricing-card}` is intentionally austere because pricing tables already carry a lot of information. The system avoids plush card styling so value comparison remains the focus.
-- `{components.pricing-chip}` is the compact feature or tag unit inside pricing contexts. Warm borders keep it from feeling generic gray.
-
-Inputs & Forms
-
-- `{components.input-default}` follows the same pattern as the broader system: light surface, subtle border, medium-tight radius, no heavy inset styling. Inputs are utilitarian and do not become expressive brand moments.
-- Search and lightweight filters in docs reinforce this restrained approach. Interaction is communicated via border and background shift more than fill-heavy focus treatments.
-
-Navigation
-
-- `{components.nav-shell}` is a clean horizontal frame with direct typography and strong CTA placement. The nav's personality comes from content density and orange action emphasis, not ornamental background treatment.
-- `{components.nav-dropdown}` turns product and solution categories into structured panels with light borders and compact spacing. These dropdowns read like product maps or control centers rather than lifestyle menus.
-- `{components.footer-shell}` flips the palette into warm dark mode while keeping the same modular logic. Dense link columns and quiet dividers make the footer feel infrastructural.
-
-Pricing
-
-- `{components.pricing-card}` and `{components.button-pricing-pill}` are core to Cloudflare's comparison mode. The pricing system depends on segmented tabs, side-by-side plan panels, and compact badges that break large product matrices into scannable chunks.
-- `{components.pricing-chip}` is especially important because Cloudflare sells technical capability, not only tiers. Small bordered chips help summarize features without becoming colorful badges everywhere.
-
-Signature Components
-
-- `{components.product-pill}` packages product families and attributes into slim rounded chips. These reinforce the catalog-like nature of Cloudflare's platform.
-- `{components.network-diagram-module}` is the most brand-specific pattern. Across homepage and product storytelling, Cloudflare uses bordered rectangles, linked nodes, beam lines, chips, and layered mini-panels to visualize traffic flow, protection, routing, and edge execution.
-- Diagram clusters often combine `{rounded.sm}` corners, orange edge details, and pale blocks. That geometry is a key reason generated work can look authentically Cloudflare rather than broadly "enterprise SaaS."
+- **Brand lockup (`CLOUDFLARE` + `TOOLKIT`)**: Unmodified `49:22` orange cloud SVG (`#FF5E1F` and `#FF9911`) followed by bold uppercase `CLOUDFLARE` text and a small bordered uppercase `TOOLKIT` badge (`11px`, `border-strong`, `6px` radius) mirroring `CLOUDFLARE` `DOCS`, static/non-interactive and accessible as `Cloudflare Toolkit`.
+- **Buttons**: Primary, outline, secondary, and destructive buttons use `rounded-full` pills (`40px` for hero/popup/Vault CTAs, `36px` standard); icon buttons and compact inline controls (`xs`/`sm`/`icon*`, including `24px` nameserver Copy) keep `rounded-lg` (`8px`). Primary buttons have no dark border.
+- **Inputs & Selects**: `36px` height, `6px` radius (`rounded-md`), `card` surface, `1px` `border` shifting to primary highlight on focus plus solid `2px` focus ring.
+- **Sidebar Navigation**: Uppercase `11px` muted `WORKSPACE` section label (`opacity` / muted-foreground keeping AA legibility), `36px` borderless `8px`-radius links with `accent` background and semibold ink on the active item (`aria-current="page"`), and `Lock vault` separated below by a horizontal divider.
+- **Tables**: `12px`-radius `card` wrapper with `border`, `muted` `13px` semibold `<thead>`, `divide-y` rows, and alternating `accent` row striping applied to even rows when a table contains 5 or more rows.
+- **Alerts & Banners**: Use semantic `dangerMuted` background with `danger` text and subtle border for errors, and `muted` background with `border` for status/bulk action bars.
 
 **Do's and Don'ts**
 
-Do's
-
-- Use `{colors.primary}` for the single most important action in a region, then let `{colors.canvas}` and `{colors.surface}` carry everything else.
-- Set major marketing headlines in `{typography.display}` or `{typography.hero}` with the tight tracking intact.
-- Prefer `{rounded.sm}` and `{rounded.md}` on cards and modules so layouts stay technical and compact.
-- Separate dense content with `{colors.border}` or `{colors.borderStrong}` before reaching for shadow.
-- Build product storytelling with `{components.network-diagram-module}` patterns: nodes, chips, flow lanes, and bordered plates.
-- Use `{components.button-pricing-pill}` and `{components.pricing-chip}` for segmentation and taxonomy instead of oversized tabs.
-- Warm dark sections with `{colors.footerBg}` and `{colors.footerInk}` rather than pure black and stark white.
-
-Don'ts
-
-- Do not flood whole screens with `{colors.primary}`; Cloudflare uses orange as a signal, not as a blanket background.
-- Do not replace `{typography.display}` with ultra-bold geometric sans styles; the brand voice depends on medium-weight grotesk tension.
-- Do not round containers beyond `{rounded.lg}` for standard marketing UI; big soft pills quickly break the industrial feel.
-- Do not stack large blurred shadows under cards; most Cloudflare hierarchy is flat and border-led.
-- Do not turn all metadata into colorful badges. Save `{colors.product-compute}`, `{colors.product-blue}`, and `{colors.product-ai}` for real product-lane meaning.
-- Do not use cool gray-only dividers where `{colors.borderStrong}` would better preserve the warm paper-like undertone.
-- Do not make docs screens visually identical to marketing pages; the docs mode should remain more utilitarian and search-oriented.
-
-**Responsive Behavior**
-
-| Breakpoint | Approx. width | Behavior                                                          |
-| ---------- | ------------: | ----------------------------------------------------------------- |
-| `xs`       |           0px | Single-column stack, compressed hero modules                      |
-| `sm`       |         640px | Buttons begin wrapping into stable CTA rows                       |
-| `md`       |         768px | Multi-column cards and pricing blocks start appearing             |
-| `lg`       |        1024px | Global nav and richer product matrices settle into desktop layout |
-| `xl`       |        1280px | Standard marketing max-widths and full comparison structures      |
-| `2xl`      |        1536px | Wide hero compositions and diagram breathing room                 |
-
-Touch targets should stay at or above `44px` height even when the visual chrome is small. Cloudflare's controls can look compact, but tappable areas should remain generous beneath the disciplined styling.
-
-Collapsing strategy:
-
-- Collapse pricing comparisons from full matrices into stacked plan cards before shrinking typography.
-- Turn multi-column feature regions into one-column modular plates while preserving each plate's internal padding.
-- Reduce hero diagrams by removing peripheral decorative modules first, not by shrinking key labels below body-legibility.
-- Keep CTA pairs intact by wrapping them to a second line rather than converting them into tiny adjacent buttons.
-- Simplify nav exploration into drawers or accordions, but preserve the categorized product-map logic.
-
-Images and diagrams should scale responsively with `max-width: 100%` and usually maintain contained framing rather than aggressive crop. Product visuals are informative modules, so preserving internal labels and node relationships matters more than edge-to-edge drama.
-
-**Iteration Guide**
-
-1. Check whether the primary action really deserves `{colors.primary}`. If multiple orange buttons compete in one region, the screen will stop feeling Cloudflare.
-2. Audit the headline voice against `{typography.display}` or `{typography.hero}`. If tracking loosens or weights jump too heavy, the brand tone becomes generic enterprise.
-3. Review every card corner against `{rounded.sm}`, `{rounded.md}`, and `{rounded.lg}`. If the UI starts looking pillowy, pull the radii back.
-4. Remove gratuitous shadow and see whether `{colors.border}` plus surface contrast can carry the hierarchy instead. Usually it can.
-5. Inspect neutral balance: body copy should sit in `{colors.body}`, not maximum black, and dark sections should lean on `{colors.footerInk}` rather than pure white everywhere.
-6. Verify that dense product areas use `{components.product-pill}`, `{components.pricing-chip}`, or `{components.network-diagram-module}` patterns instead of generic icon cards.
-7. Compare spacing rhythm against `{spacing.md}`, `{spacing.lg}`, and `{spacing.section}`. Cloudflare feels structured when modules repeat disciplined padding values.
+- Do keep light and dark neutrals pure monochrome (`#fcfcfc`/`#ffffff`/`#f4f4f4`/`#e4e4e4` Light; `#141414`/`#0f0f0f`/`#262626`/`#2a2a2a` Dark with `#f0e3de` ink) while relying on `link`, `success`, `warning`, and `danger` tokens for meaning.
+- Do ensure all links, `Proxied` cloud/labels, status labels, error messages, and table cells pass `>= 4.5:1` contrast (including against `accent` striped rows) and focus outlines pass `>= 3:1`.
+- Do not add black borders to `#ff5e1e` primary buttons, decorative Docs hero graphics, dotted side rails, or marketing-only modules.
+- Do not strip borders from cards/inputs or widen inputs above compact `36px` Docs control height outside `40px` primary popup/Vault CTAs and `24px` Copy buttons.
 
 **Chrome Extension**
 
-- Use the unmodified Cloudflare cloud mark (`49:22`, `#FF5E1F` and `#FF9911`) for extension branding: static square transparent-background PNG icons (`16`, `32`, `48`, and `128px`) with light horizontal padding (~6%) for Chrome, the SVG mark as the options page tab favicon, a decorative 16px-tall logo inline before `Cloudflare Toolkit` in the popup header, and a decorative 20px-tall logo beside the static `Cloudflare Toolkit` label in the shared options page header across vault screens and the Toolkit dashboard.
-- Use the Cloudflare Docs treatment for the popup. Place the heading on the current theme's canvas with system UI typography and separate it from the utility surface with a thin border.
-- Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
-- Use a 1px dark border to define the primary action on the warm surface. Use the current theme's foreground for the keyboard focus outline with a visible gap from the control.
+- Use the unmodified Cloudflare cloud mark (`49:22`, `#FF5E1F` and `#FF9911`) for extension branding: static square transparent-background PNG icons (`16`, `32`, `48`, and `128px`) with light horizontal padding (~6%) for Chrome, the SVG mark as the options page tab favicon, and a static non-interactive brand lockup showing the cloud mark, bold uppercase `CLOUDFLARE`, and bordered uppercase `TOOLKIT` badge (accessible as `Cloudflare Toolkit`) with a `16px`-tall cloud in the popup header and a `20px`-tall cloud in the options header across Vault screens and the Toolkit dashboard.
+- Use the Cloudflare Docs Nimbus treatment across the popup, Vault screens, and Toolkit dashboard: bundle `Inter Variable` (with OpenType features `cv02`, `cv03`, `cv04`, `cv11`) and `JetBrains Mono Variable` locally with system fallbacks (`system-ui`, `ui-monospace`). Keep page canvas on `background` (`#fcfcfc` Light / `#141414` Dark), cards/tables/dialogs/inputs on `card` (`#ffffff` Light / `#0f0f0f` Dark), and hairlines on `border` (`#e4e4e4` Light / `#2a2a2a` Dark).
+- Use pill (`rounded-full`) CTA buttons without black borders: primary `#ff5e1e` (`#ff7037` hover, `#d63c01` pressed) with `#fffbf5` warm white text, and outline on `card` with `border` (`hover:bg-accent hover:border-border-strong`). Keep `8px` (`rounded-lg`) corners on icon buttons, compact buttons (`24px` nameserver Copy), ghost triggers, and sidebar items; keep `12px` (`rounded-xl`) corners on cards, tables, and dialogs, and `6px` (`rounded-md`) corners on inputs and selects. Adopt Docs control heights: `40px` for the popup and Vault primary CTAs, `36px` for standard dashboard buttons, inputs, selects, and sidebar links, and `24px` for nameserver Copy buttons. Ensure solid `2px` focus outlines (`#181818` Light / `#f0e3de` Dark, `>= 3:1` contrast) and `>= 4.5:1` text/status/link contrast across both Light and Dark themes (using `#be3c04` Light and `#ff7037` Dark for links and `Proxied`).
 
 The popup action **Open Cloudflare Toolkit** opens the options page. Use the same theme and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
 
-Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, **Settings**, and **DNS Records**. Order the navigation **Domains**, **Connections**, **Settings**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+Use a full-width sticky `56px` blurred options header (`bg-card/80 backdrop-blur-lg border-b`) spanning the viewport. When unlocked, pair a sticky `224px` left sidebar (`border-r`) pinned to the left edge with a right-hand workspace capped at `1536px` across **Domains**, **Connections**, **Settings**, and **DNS Records**. Group the sidebar navigation under an uppercase `WORKSPACE` label, order links **Domains**, **Connections**, **Settings** with borderless `bg-accent` active states, separate **Lock vault** below a divider, move navigation above the content on narrow screens, and keep horizontal scrolling inside the records table. Style **Domains** and **DNS Records** tables with `bg-muted` `13px` semibold headers and alternating `bg-accent` row striping on even rows whenever a table displays 5 or more rows.
 
-On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance section. Remember one preference per Chrome profile and update all open Toolkit views immediately, including the popup and Vault screens. **System** is the default and follows changes to the system appearance while the extension is open. Use warm charcoal surfaces in dark mode. Brighten status text and links for dark surfaces and use the error text color to outline destructive buttons.
+On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance section. Remember one preference per Chrome profile and update all open Toolkit views immediately, including the popup and Vault screens. **System** is the default and follows changes to the system appearance while the extension is open. Use pure neutral Nimbus charcoal surfaces in dark mode (`#141414` canvas, `#0f0f0f` cards, `#252525` muted headers, `#262626` accents, `#f0e3de` warm foreground). Brighten status text and links for dark surfaces and use semantic danger tokens on muted backgrounds for error banners and destructive outlines.
 
-Place a **Theme** icon button at the right of each header, including Vault setup and unlock. Use a monitor for **System**, a moon for **Dark**, and a sun for **Light**. Open a keyboard-accessible menu with a checkmark beside the saved preference. A dark system appearance keeps **System** checked when that is the saved preference.
+Place a **Theme** icon button (`8px` radius) at the right of each header, including Vault setup and unlock. Use a monitor for **System**, a moon for **Dark**, and a sun for **Light**. Open a keyboard-accessible menu with a checkmark beside the saved preference. A dark system appearance keeps **System** checked when that is the saved preference.
 
 On **Settings**, place **Export backup** and **Restore from backup** in the **Toolkit backup** section. Ask for the current Vault password again before downloading an encrypted backup. To restore into an existing Vault, open the backup with its password and show the counts of saved and incoming Connections. Warn that all open dashboard tabs will return to **Domains** and lose unsaved edits and row selections. Focus **Cancel** when the confirmation opens and require the destination Vault password to **Replace vault**. Keep that password for future unlocks.
 
-On Vault setup, offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. Use the backup password for future unlocks on the new profile.
+On Vault setup, center the `max-w-lg` card (`rounded-xl bg-card border`) inside the Docs header shell and offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. Use the backup password for future unlocks on the new profile.
 
 A successful restore starts a new unlocked Vault session and returns all open dashboard tabs to **Domains**, where they show the domains accessible through the restored Connections. If the file is unreadable, a password is incorrect, or the restore fails or is canceled, preserve the current Vault, preferences, session, and work in other tabs.
 
@@ -477,13 +402,13 @@ Place **Search DNS records** directly above the table. As the user types, show r
 
 Reloading the tab restores the open domain and its record search query with all checkboxes cleared. If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
 
-Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use green for **Active** and amber for **Pending**. Use dark shades in Light and brighter shades in Dark. Use the default text color for other statuses.
+Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use green (`success`) for **Active** and amber (`warning`) for **Pending**. Use darker shades in Light and brighter shades in Dark. Use the default text color for other statuses.
 
 In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, show **Copied** for two seconds in the current theme's green status color. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
 
 Give **Type** a fixed width of 112px and display each record type on one line. Give **Name** 26% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
 
-Use the table's normal text size for **Name** and **Content**, with monospace for both values. In the read-only **Proxy status** column, pair a gray cloud with **DNS only** and an orange cloud with **Proxied**. Show a dash for record types such as MX and TXT that do not support proxying.
+Use the table's normal text size for **Name** and **Content**, with `JetBrains Mono Variable` monospace for both values. In the read-only **Proxy status** column, pair a gray cloud with **DNS only** and an orange cloud (`link`) with **Proxied**. Show a dash for record types such as MX and TXT that do not support proxying.
 
 Use the same cloud icons, colors, and labels in the add, edit, and bulk edit record dialogs. For a single proxy state, group the switch, cloud, and label into one click target. Give the switch a visible keyboard focus indicator and support Space to toggle it. Apply the change when the user saves.
 
@@ -496,13 +421,3 @@ Use a header checkbox to select all records shown by the current search. Show it
 Start the bulk edit dialog with a switch showing the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and two labeled cloud icons so the user can explicitly choose **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
 
 After a confirmed bulk change, update the table, clear the selection, and show how many records changed. Keep the selection when Cloudflare rejects a batch. If Cloudflare reports a plan limit, ask the user to select fewer records. If the outcome is unknown, ask the user to reload the records before retrying.
-
-**Known Gaps**
-
-This extraction is strong on directly observed brand patterns from the live homepage, a live product page, the live pricing page, and a live Cloudflare docs page fetched on 2026-05-19. The orange family, dark footer palette, main font stack, alternate font override path, mono font, several type tokens, surface relationships, radii, and multiple component patterns were observed directly in delivered HTML and bundled CSS.
-
-Some values are normalized for DESIGN.md usefulness rather than copied one-for-one from every variant in the production site. Cloudflare's shipped CSS contains multiple contextual theme branches, including dark mode, product-lane colors, docs-side theme tokens, and internal Kumo variables. Where many neighboring values existed, I selected the most stable public-facing roles rather than exhaustively listing every variant.
-
-The docs experience clearly uses a different shell and token namespace from the marketing site, likely from a docs framework layer. Its exact typography and semantic colors are partially derived from the delivered docs CSS and partially summarized at the role level so the final file remains one coherent design system reference instead of two unrelated token dumps.
-
-I did not treat transient animation glows, experimental campaign visuals, or every product-specific subtheme as core brand tokens unless they repeated across pages. If a future task needs a deeper extraction of only Cloudflare Docs or only the dashboard/product-app side, that should be documented as a separate mode-specific system.
