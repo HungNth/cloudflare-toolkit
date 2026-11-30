@@ -5,32 +5,51 @@ import { readVault, watchVault, type VaultState } from "@/lib/vault";
 import "@/styles/theme.css";
 
 import { Dashboard } from "./dashboard";
+import { type DashboardRoute, type NavigateDashboard, restoreDashboardRoute, writeDashboardRoute } from "./dashboard-navigation";
 import { VaultScreen } from "./vault-screen";
 
 function App() {
   const [vault, setVault] = useState<VaultState>();
   const [failed, setFailed] = useState(false);
+  const [route, setRoute] = useState<DashboardRoute>({ page: "domains" });
 
   useEffect(() => {
     let revision = 0;
+    let resolvedVault: VaultState | undefined;
+    function restore() {
+      if (resolvedVault) setRoute(restoreDashboardRoute(resolvedVault.status === "unlocked" ? resolvedVault.sessionId : undefined));
+    }
     function refresh() {
       const current = ++revision;
       void readVault().then((state) => {
-        if (revision === current) setVault(state);
+        if (revision === current) {
+          resolvedVault = state;
+          restore();
+          setVault(state);
+        }
       }, () => {
         if (revision === current) {
+          resolvedVault = undefined;
           setVault(undefined);
           setFailed(true);
         }
       });
     }
+    window.addEventListener("popstate", restore);
     const stop = watchVault(refresh);
     refresh();
     return () => {
       revision++;
       stop();
+      window.removeEventListener("popstate", restore);
     };
   }, []);
+
+  const navigate: NavigateDashboard = (destination, { replace = false } = {}) => {
+    if (vault?.status !== "unlocked") return;
+    writeDashboardRoute(destination, vault.sessionId, replace);
+    setRoute(destination);
+  };
 
   return (
     <div className="min-h-dvh bg-muted font-sans text-foreground">
@@ -41,7 +60,8 @@ function App() {
         </div>
       </header>
       {vault?.status === "unlocked"
-        ? <Dashboard key={vault.sessionId} sessionId={vault.sessionId} connections={vault.connections} />
+        ? <Dashboard key={vault.sessionId} sessionId={vault.sessionId} connections={vault.connections}
+            route={route} navigate={navigate} />
         : vault
           ? <VaultScreen key={vault.status} create={vault.status === "new"} />
           : <main className="mx-auto max-w-7xl p-8">

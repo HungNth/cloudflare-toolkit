@@ -4,10 +4,8 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DnsBatchUnconfirmed, supportsProxy, type DnsBatchPatch, type DnsRecord, type Zone } from "@/lib/cloudflare";
 
-import { AlertModal, ErrorMessage, Field, Modal, SelectField, useAction } from "./controls";
-
-type ProxyChoice = "proxied" | "dns_only";
-type ProxyDialogStatus = ProxyChoice | "mixed";
+import { AlertModal, ErrorMessage, Field, Modal, useAction } from "./controls";
+import { ProxyStatus, ProxySwitch } from "./proxy-status";
 
 export function proxyEligible(record: DnsRecord) {
   return supportsProxy(record.type) && record.proxiable !== false;
@@ -17,11 +15,9 @@ export function recordCountLabel(count: number, noun = "record") {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
 
-function initialProxyStatus(eligible: DnsRecord[]): ProxyDialogStatus {
+function initialProxyStatus(eligible: DnsRecord[]) {
   const first = eligible[0]?.proxied === true;
-  return eligible.every((record) => (record.proxied === true) === first)
-    ? (first ? "proxied" : "dns_only")
-    : "mixed";
+  return eligible.every((record) => (record.proxied === true) === first) ? first : undefined;
 }
 
 function buildProxyPatches(eligible: DnsRecord[], proxied: boolean): DnsBatchPatch[] {
@@ -87,7 +83,7 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
   onReload: () => void;
 }) {
   const initial = initialProxyStatus(eligible);
-  const [status, setStatus] = useState<ProxyDialogStatus>(initial);
+  const [proxied, setProxied] = useState(initial);
   const { busy, error, unconfirmed, submit } = useBatchAction(onUnconfirmed);
   const ineligibleCount = selectedCount - eligible.length;
 
@@ -96,8 +92,8 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
       dismiss={dismiss} busy={busy} disablePointerDismissal>
       <form className="grid gap-4" onSubmit={(event) => {
         event.preventDefault();
-        if (status === "mixed" || busy || unconfirmed) return;
-        const patches = buildProxyPatches(eligible, status === "proxied");
+        if (proxied === undefined || busy || unconfirmed) return;
+        const patches = buildProxyPatches(eligible, proxied);
         if (patches.length === 0) {
           onComplete([]);
           return;
@@ -108,16 +104,22 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
           Applies to {recordCountLabel(eligible.length)} eligible for proxying.
           {ineligibleCount > 0 && ` ${recordCountLabel(ineligibleCount)} selected ${ineligibleCount === 1 ? "record cannot" : "records cannot"} be proxied and will stay unchanged.`}
         </p>
-        <SelectField label="Proxy status" name="proxyStatus" value={status} disabled={busy || unconfirmed}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (next === "proxied" || next === "dns_only") setStatus(next);
-          }}>
-          {initial === "mixed" && <option value="mixed" disabled>Mixed</option>}
-          <option value="proxied">Proxied</option>
-          <option value="dns_only">DNS only</option>
-        </SelectField>
-        {status === "proxied" && (
+        {initial === undefined ? (
+          <fieldset disabled={busy || unconfirmed} className="min-w-0 text-sm">
+            <legend className="mb-2 font-medium">Proxy status: Mixed</legend>
+            <div className="flex flex-wrap gap-2">
+              {[true, false].map((option) => (
+                <label key={String(option)}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-control px-2 hover:bg-muted has-checked:bg-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                  <input type="radio" name="proxyStatus" checked={proxied === option}
+                    onChange={() => setProxied(option)} className="size-4 shrink-0 accent-primary-pressed" />
+                  <ProxyStatus proxied={option} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : <ProxySwitch checked={proxied === true} onCheckedChange={setProxied} disabled={busy || unconfirmed} />}
+        {proxied && (
           <p className="text-sm text-muted-foreground">Records switched to Proxied will use Auto TTL.</p>
         )}
         {error && <ErrorMessage message={`${email} · ${error}`} />}
@@ -125,7 +127,7 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
           <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
           {unconfirmed
             ? <Button type="button" onClick={onReload}>Reload DNS records</Button>
-            : <Button type="submit" disabled={busy || status === "mixed"}>{busy ? "Saving…" : "Save changes"}</Button>}
+            : <Button type="submit" disabled={busy || proxied === undefined}>{busy ? "Saving…" : "Save changes"}</Button>}
         </div>
       </form>
     </Modal>

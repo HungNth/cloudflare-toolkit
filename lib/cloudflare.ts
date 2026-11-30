@@ -123,7 +123,12 @@ async function readEnvelope<T>(response: Response): Promise<CloudflareResponse<T
 }
 
 function deniedAccess(status: number | undefined, codes: number[]) {
+  if (status === 408 || status === 429 || (status !== undefined && status >= 500)) return false;
   return status === 401 || status === 403 || codes.some((code) => [6003, 6111, 10000, 9109].includes(code));
+}
+
+export function isCloudflareAccessDenied(error: unknown) {
+  return error instanceof CloudflareError && deniedAccess(error.status, error.codes);
 }
 
 function diagnosticMessages(diagnostics?: CloudflareDiagnostic[]) {

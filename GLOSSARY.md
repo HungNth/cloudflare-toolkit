@@ -36,6 +36,10 @@ A text file in BIND format containing **DNS records** for a **Domain**. A Cloudf
 
 The Cloudflare proxy setting on an eligible **DNS record**, with two values, **Proxied** and **DNS only**.
 
+**Mixed**
+
+A selection whose eligible **DNS records** include both **Proxied** and **DNS only** records.
+
 **Bulk DNS action**
 
 One action on selected **DNS records** in a **Domain** that sets their **Proxy status** or deletes them.

@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { listZones, type Zone } from "@/lib/cloudflare";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { isCloudflareAccessDenied, listZones, type Zone } from "@/lib/cloudflare";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { dashboardHref, type DashboardRoute, type NavigateDashboard } from "./dashboard-navigation";
 import {
   accountFilterOptions,
   type Domain,
@@ -23,12 +24,6 @@ import { AddDomainForm } from "./domain-onboarding";
 import { DomainSearch } from "./domain-search";
 import { Records } from "./records";
 
-interface Selection {
-  zone: Zone;
-  connectionId: string;
-  revision: number;
-}
-
 type DashboardView = "domains" | "connections";
 
 function useZones(sessionId: string, connections: Connection[]) {
@@ -45,7 +40,7 @@ function useZones(sessionId: string, connections: Connection[]) {
         try {
           result = { zones: await listZones(accessConnection(sessionId, id)) };
         } catch (error) {
-          result = { error: errorMessage(error) };
+          result = { error: errorMessage(error), accessDenied: isCloudflareAccessDenied(error) };
         }
         if (createdRevision.current.get(id) !== revision) return;
         if (current) setResults((prior) => ({ ...prior, [id]: result }));
@@ -68,8 +63,8 @@ function useZones(sessionId: string, connections: Connection[]) {
         };
       });
     },
-    reload() {
-      setResults({});
+    reload({ keepResults = false } = {}) {
+      if (!keepResults) setResults({});
       setAttempt((value) => value + 1);
     },
   };
@@ -85,38 +80,58 @@ function domainDestinations(connections: Connection[], results: Record<string, Z
   });
 }
 
-function domainSelection(selected: Selection | undefined, connections: Connection[], results: Record<string, ZoneResult>) {
-  if (!selected) return undefined;
-  const connection = connections.find(({ id }) => id === selected.connectionId);
-  if (!connection) return undefined;
-  const result = results[connection.id];
-  return {
-    revision: selected.revision,
-    connection,
-    zone: result && "zones" in result ? result.zones.find(({ id }) => id === selected.zone.id) : selected.zone,
-    error: result && "error" in result ? result.error : undefined,
-    refreshing: !result,
-  };
+function useRecordsDestination(route: DashboardRoute, connections: Connection[], results: Record<string, ZoneResult>) {
+  const [confirmed, setConfirmed] = useState<{ zone: Zone; connectionId: string }>();
+  const connection = route.page === "records" ? connections.find(({ id }) => id === route.connectionId) : undefined;
+  const result = connection ? results[connection.id] : undefined;
+  const discovered = result && "zones" in result ? result.zones : undefined;
+  const failure = result && "error" in result ? result : undefined;
+  const zoneId = route.page === "records" ? route.zoneId : undefined;
+  const listed = discovered?.find(({ id }) => id === zoneId);
+  const previous = confirmed && confirmed.connectionId === connection?.id && confirmed.zone.id === zoneId
+    ? confirmed.zone : undefined;
+
+  if (connection && listed && listed !== previous) setConfirmed({ zone: listed, connectionId: connection.id });
+  else if (confirmed && !previous) setConfirmed(undefined);
+
+  const unavailable = route.page === "records"
+    ? !connection
+      ? "The selected connection was removed. Choose a connection from Domains."
+      : failure?.accessDenied || (discovered && !listed)
+        ? "This domain is no longer available through the selected connection."
+        : undefined
+    : undefined;
+
+  return { connection, zone: listed ?? previous, unavailable, error: failure?.error, refreshing: !result };
 }
 
-export function Dashboard({ sessionId, connections }: { sessionId: string; connections: Connection[] }) {
-  const [view, setView] = useState<DashboardView>("domains");
-  const [selected, setSelected] = useState<Selection>();
+export function Dashboard({ sessionId, connections, route, navigate }: {
+  sessionId: string;
+  connections: Connection[];
+  route: DashboardRoute;
+  navigate: NavigateDashboard;
+}) {
+  const view = route.page === "connections" ? "connections" : "domains";
+  const [catalogNotice, setCatalogNotice] = useState<string>();
   const [choose, setChoose] = useState<string>();
-  const [addingDomain, setAddingDomain] = useState(false);
+  const [addingDomain, setAddingDomain] = useState<number>();
   const [form, setForm] = useState<{ connection?: Connection }>();
   const [remove, setRemove] = useState<Connection>();
   const [sort, setSort] = useState<DomainSort>("name");
   const [filters, setFilters] = useState<DomainFilters>({ accountId: "", email: "" });
   const sortTouched = useRef(false);
-  const openRevision = useRef(0);
+  const [openRevision, setOpenRevision] = useState(0);
+  const navigationRevision = useRef(0);
   const { results, reload, includeCreated } = useZones(sessionId, connections);
   const domains = groupDomains(connections, results);
   const visibleDomains = sortDomains(filterDomains(domains, filters), sort);
   const accounts = accountFilterOptions(domains);
   const emails = emailFilterOptions(domains);
-  const selection = domainSelection(selected, connections, results);
-  const zone = selection?.zone;
+  const { connection, zone, unavailable, error: zoneError, refreshing } = useRecordsDestination(route, connections, results);
+  if (unavailable && (catalogNotice !== unavailable || choose !== undefined)) {
+    setCatalogNotice(unavailable);
+    setChoose(undefined);
+  }
   const openDomain = zone ? domains.find((domain) => domain.zone.id === zone.id) : undefined;
   const chosenDomain = domains.find(({ zone }) => zone.id === choose);
   const loading = connections.some(({ id }) => !results[id]);
@@ -130,6 +145,15 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
     return () => { current = false; };
   }, []);
 
+  useEffect(() => {
+    window.addEventListener("popstate", closeDestination);
+    return () => window.removeEventListener("popstate", closeDestination);
+  }, []);
+
+  useEffect(() => {
+    if (unavailable) navigate({ page: "domains" }, { replace: true });
+  }, [unavailable, navigate]);
+
   function updateSort(next: DomainSort) {
     sortTouched.current = true;
     setSort(next);
@@ -137,8 +161,9 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
   }
 
   function open(zone: Zone, connectionId: string) {
-    setSelected({ zone, connectionId, revision: ++openRevision.current });
-    setChoose(undefined);
+    closeDestination();
+    setOpenRevision((revision) => revision + 1);
+    navigate({ page: "records", zoneId: zone.id, connectionId });
   }
 
   function selectDomain(domain: Domain) {
@@ -147,30 +172,51 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
     else setChoose(domain.zone.id);
   }
 
-  function navigate(page: typeof view) {
-    setView(page);
-    setSelected(undefined);
+  function closeDestination() {
+    navigationRevision.current++;
+    setCatalogNotice(undefined);
+    setChoose(undefined);
+    setAddingDomain(undefined);
+    setForm(undefined);
+    setRemove(undefined);
+  }
+
+  function navigatePage(page: DashboardView) {
+    closeDestination();
+    navigate({ page });
   }
 
   return (
     <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:py-10">
-      <DashboardNavigation view={view} navigate={navigate} sessionId={sessionId} />
+      <DashboardNavigation view={view} navigate={navigatePage} sessionId={sessionId} />
       <main className="min-w-0">
-        {selection && zone ? (
-          <Records key={`${zone.id}:${selection.connection.id}:${selection.revision}`} zone={zone}
+        {connection && zone && !unavailable ? (
+          <Records key={`${zone.id}:${connection.id}:${openRevision}`} zone={zone}
             accountLabel={openDomain?.accountLabel ?? zone.account.name}
-            connection={selection.connection} sessionId={sessionId}
+            connection={connection} sessionId={sessionId}
             search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
-            back={() => navigate("domains")}
-            refreshing={selection.refreshing} refreshError={selection.error}
-            refresh={() => {
-              setSelected((prior) => prior ? { ...prior, zone } : undefined);
-              reload();
-            }} />
+            back={() => navigatePage("domains")}
+            refreshing={refreshing} refreshError={zoneError} refresh={() => reload()} />
+        ) : route.page === "records" && !unavailable ? (
+          <section className="grid gap-5">
+            <Button type="button" variant="link" className="justify-self-start px-0"
+              onClick={() => navigatePage("domains")}>Back to domains</Button>
+            <h1 className="text-3xl font-semibold tracking-tight">DNS Records</h1>
+            {zoneError ? (
+              <>
+                <ErrorMessage message={zoneError} />
+                <Button type="button" variant="outline" className="justify-self-start" onClick={() => reload()}>Retry</Button>
+              </>
+            ) : <p role="status">Loading domain…</p>}
+          </section>
         ) : (
-          <DashboardCatalog view={view} canAddDomain={destinations.length > 0} unavailable={Boolean(selection)}
-            hasConnections={connections.length > 0} addConnection={() => setForm({})} addDomain={() => setAddingDomain(true)}
-            refresh={() => { setSelected(undefined); reload(); }}>
+          <DashboardCatalog view={view} canAddDomain={destinations.length > 0} notice={unavailable ?? catalogNotice}
+            hasConnections={connections.length > 0} addConnection={() => setForm({})}
+            addDomain={() => setAddingDomain(navigationRevision.current)}
+            refresh={() => {
+              setCatalogNotice(undefined);
+              reload();
+            }}>
             {view === "domains"
               ? <DomainList connections={connections} results={results} domains={visibleDomains}
                   allDomains={domains} accounts={accounts} emails={emails} sort={sort} onSortChange={updateSort}
@@ -185,12 +231,16 @@ export function Dashboard({ sessionId, connections }: { sessionId: string; conne
         <ChooseConnection domain={chosenDomain} loading={loading}
           select={(id) => open(chosenDomain.zone, id)} dismiss={() => setChoose(undefined)} />
       )}
-      {addingDomain && (
-        <AddDomainForm sessionId={sessionId} destinations={destinations} dismiss={() => setAddingDomain(false)}
-          refresh={() => { setAddingDomain(false); reload(); }}
+      {addingDomain !== undefined && (
+        <AddDomainForm sessionId={sessionId} destinations={destinations} dismiss={() => setAddingDomain(undefined)}
+          refresh={() => { setAddingDomain(undefined); reload(); }}
           created={(zone, connectionId) => {
-            setAddingDomain(false);
+            if (addingDomain !== navigationRevision.current) {
+              reload({ keepResults: true });
+              return;
+            }
             includeCreated(connectionId, zone);
+            setAddingDomain(undefined);
             open(zone, connectionId);
           }} />
       )}
@@ -215,10 +265,17 @@ function DashboardNavigation({ view, navigate, sessionId }: {
   return (
     <aside className="flex flex-wrap items-start gap-2 md:flex-col">
       <nav aria-label="Toolkit" className="flex flex-wrap gap-1 md:w-full md:flex-col">
-        <Button variant={view === "domains" ? "outline" : "ghost"} aria-current={view === "domains" ? "page" : undefined}
-          type="button" className="md:justify-start" onClick={() => navigate("domains")}>Domains</Button>
-        <Button variant={view === "connections" ? "outline" : "ghost"} aria-current={view === "connections" ? "page" : undefined}
-          type="button" className="md:justify-start" onClick={() => navigate("connections")}>Connections</Button>
+        {(["domains", "connections"] as const).map((page) => (
+          <a key={page} href={dashboardHref({ page })} aria-current={view === page ? "page" : undefined}
+            className={buttonVariants({ variant: view === page ? "outline" : "ghost", className: "md:justify-start" })}
+            onClick={(event) => {
+              if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              navigate(page);
+            }}>
+            {page === "domains" ? "Domains" : "Connections"}
+          </a>
+        ))}
       </nav>
       <div className="md:mt-4 md:w-full md:border-t md:border-border md:pt-4">
         <Button type="button" variant="ghost" disabled={lock.busy} onClick={() => void lock.run(() => lockVault(sessionId))}>Lock vault</Button>
@@ -228,10 +285,10 @@ function DashboardNavigation({ view, navigate, sessionId }: {
   );
 }
 
-function DashboardCatalog({ view, canAddDomain, unavailable, hasConnections, addConnection, addDomain, refresh, children }: {
+function DashboardCatalog({ view, canAddDomain, notice, hasConnections, addConnection, addDomain, refresh, children }: {
   view: DashboardView;
   canAddDomain: boolean;
-  unavailable: boolean;
+  notice?: string;
   hasConnections: boolean;
   addConnection: () => void;
   addDomain: () => void;
@@ -248,7 +305,7 @@ function DashboardCatalog({ view, canAddDomain, unavailable, hasConnections, add
           {showAddDomain && <Button type="button" onClick={addDomain}>Add domain</Button>}
         </div>
       </div>
-      {unavailable && <ErrorMessage message="This domain is no longer available through the selected connection." />}
+      {notice && <ErrorMessage message={notice} />}
       {children}
       {hasConnections && <Button type="button" variant="outline" className="justify-self-start" onClick={refresh}>Refresh domains</Button>}
     </div>

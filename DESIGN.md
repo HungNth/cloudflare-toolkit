@@ -438,6 +438,10 @@ The popup action **Open Cloudflare Toolkit** opens the options page. Use the lig
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
 
+Keep the current dashboard page in each tab's URL. Reloading **Connections** opens Connections again. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
+
+If the connection was removed or the zone is confirmed unavailable through it, return to **Domains** and explain why. Let the user choose another connection. On a temporary network failure, keep the current destination and offer **Retry**.
+
 Place **Sort by** above the Domains table. Default to **Domain A–Z** and remember the user's choice on this Chrome profile. **Cloudflare account** and **Management email** each sort alphabetically, then by domain name. For a domain with several management emails, sort by the first email alphabetically and display all of them.
 
 Give the table independent account and management email filters, initially **All accounts** and **All emails**. When both are set, show domains that match both. Let users clear either filter or both together. Preserve the filters when returning from DNS Records and reset them when the Toolkit dashboard reopens.
@@ -458,7 +462,11 @@ Each time a domain opens, use its latest **Domain status** to set the initial st
 
 Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. In the expanded card, give each assigned Cloudflare nameserver its own **Copy** button. Copy the hostname exactly and show **Copied** beside the nameserver that was copied.
 
-Give **Name** 24% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+Give **Name** 24% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+
+Use the table's normal text size for **Name** and **Content**, with monospace for both values. In the read-only **Proxy status** column, pair a gray cloud with **DNS only** and an orange cloud with **Proxied**. Show a dash for record types such as MX and TXT that do not support proxying.
+
+Use the same cloud icons, colors, and labels in the add, edit, and bulk edit record dialogs. For a single proxy state, group the switch, cloud, and label into one click target. Give the switch a visible keyboard focus indicator and support Space to toggle it. Apply the change when the user saves.
 
 Offer **Import and Export** on the DNS Records page for the open domain. In the setup guidance for a **Pending** domain, direct users to this control to import existing records before changing nameservers at their registrar. The same control is available on an **Active** domain.
 
@@ -466,7 +474,7 @@ Offer **Import and Export** on the DNS Records page for the open domain. In the 
 
 Use a header checkbox to select all records in the open domain and show its indeterminate state when only some records are selected. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
 
-Start the bulk edit dialog with the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and require a choice of **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
+Start the bulk edit dialog with a switch showing the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and two labeled cloud icons so the user can explicitly choose **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`.
 
 After a confirmed bulk change, update the table, clear the selection, and show how many records changed. Keep the selection when Cloudflare rejects a batch. If Cloudflare reports a plan limit, ask the user to select fewer records. If the outcome is unknown, ask the user to reload the records before retrying.
 
