@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { CloudflareLogo } from "@/components/cloudflare-logo";
 import { readVault, watchVault, type VaultState } from "@/lib/vault";
 import "@/styles/theme.css";
 
@@ -55,7 +56,7 @@ function App() {
     <div className="min-h-dvh bg-muted font-sans text-foreground">
       <header className="border-b border-border bg-background">
         <div className="mx-auto flex min-h-16 max-w-screen-2xl items-center gap-3 px-4 sm:px-8">
-          <span aria-hidden="true" className="h-5 w-1 rounded-full bg-primary" />
+          <CloudflareLogo className="h-5 w-auto" />
           <span className="font-semibold">Cloudflare Toolkit</span>
         </div>
       </header>

@@ -430,6 +430,7 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 
 **Chrome Extension**
 
+- Use the unmodified Cloudflare cloud mark (`49:22`, `#FF5E1F` and `#FF9911`) for extension branding: static square transparent-background PNG icons (`16`, `32`, `48`, and `128px`) with light horizontal padding (~6%) for Chrome, the SVG mark as the options page tab favicon, a decorative 16px-tall logo inline before `Cloudflare Toolkit` in the popup header, and a decorative 20px-tall logo beside the static `Cloudflare Toolkit` label in the shared options page header across vault screens and the Toolkit dashboard.
 - Use the light Cloudflare Docs treatment for the popup. Set the heading on a white canvas with system UI typography and separate it from the warm utility surface with a thin warm border.
 - Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
 - Use a 1px dark border to define the primary action on the warm surface. Give it a dark keyboard focus outline with a visible gap from the control.

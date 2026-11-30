@@ -2213,9 +2213,142 @@ async function exerciseRecordsRecovery(url) {
   console.log("DNS Records waits for discovery, preserves drafts on temporary failures, and dismisses choosers when access is lost");
 }
 
+async function verifyExtensionIcons(output, tab) {
+  const manifest = JSON.parse(readFileSync(resolve(output, "manifest.json")));
+  assert.deepEqual(Object.keys(manifest.icons ?? {}).sort((a, b) => Number(a) - Number(b)), ["16", "32", "48", "128"]);
+  const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  for (const size of [16, 32, 48, 128]) {
+    const iconPath = manifest.icons[String(size)];
+    const file = resolve(output, iconPath);
+    assert(existsSync(file), `Missing icon file ${iconPath}`);
+    const bytes = readFileSync(file);
+    assert(bytes.subarray(0, 8).equals(pngSignature), `Invalid PNG signature for ${iconPath}`);
+    assert.equal(bytes.subarray(12, 16).toString("ascii"), "IHDR");
+    assert.equal(bytes.readUInt32BE(16), size);
+    assert.equal(bytes.readUInt32BE(20), size);
+
+    const decoded = await evaluate(tab.id, `(async () => {
+      const res = await fetch(chrome.runtime.getURL(${JSON.stringify(iconPath)}));
+      if (!res.ok) return { ok: false, status: res.status };
+      const bitmap = await createImageBitmap(await res.blob());
+      const canvas = new OffscreenCanvas(${size}, ${size});
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      const { data } = ctx.getImageData(0, 0, ${size}, ${size});
+      const alphaAt = (x, y) => data[(y * ${size} + x) * 4 + 3];
+      let minX = ${size}, minY = ${size}, maxX = -1, maxY = -1;
+      let primaryOrange = 0, secondaryOrange = 0;
+      for (let y = 0; y < ${size}; y++) {
+        for (let x = 0; x < ${size}; x++) {
+          const offset = (y * ${size} + x) * 4;
+          const r = data[offset], g = data[offset + 1], b = data[offset + 2], a = data[offset + 3];
+          if (a === 0) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          if (a >= 160 && r >= 220 && g >= 70 && g <= 130 && b <= 65) primaryOrange++;
+          if (a >= 160 && r >= 220 && g >= 131 && g <= 190 && b <= 55) secondaryOrange++;
+        }
+      }
+      return {
+        ok: true,
+        width: bitmap.width,
+        height: bitmap.height,
+        corners: [alphaAt(0, 0), alphaAt(${size} - 1, 0), alphaAt(0, ${size} - 1), alphaAt(${size} - 1, ${size} - 1)],
+        minX, minY, maxX, maxY, primaryOrange, secondaryOrange,
+      };
+    })()`);
+
+    assert.equal(decoded.ok, true, `${iconPath} failed to fetch`);
+    assert.equal(decoded.width, size);
+    assert.equal(decoded.height, size);
+    assert.deepEqual(decoded.corners, [0, 0, 0, 0], `${iconPath} corners must be transparent`);
+    const boxWidth = decoded.maxX - decoded.minX + 1;
+    const boxHeight = decoded.maxY - decoded.minY + 1;
+    assert(boxWidth > boxHeight, `${iconPath} should preserve horizontal cloud proportions: ${JSON.stringify(decoded)}`);
+    const centerX = (decoded.minX + decoded.maxX) / 2;
+    const centerY = (decoded.minY + decoded.maxY) / 2;
+    assert(Math.abs(centerX - (size - 1) / 2) <= 2, `${iconPath} not centered horizontally: ${JSON.stringify(decoded)}`);
+    assert(Math.abs(centerY - (size - 1) / 2) <= 2, `${iconPath} not centered vertically: ${JSON.stringify(decoded)}`);
+    assert(decoded.primaryOrange > 0 && decoded.secondaryOrange > 0, `${iconPath} missing Cloudflare orange tones: ${JSON.stringify(decoded)}`);
+  }
+
+  const favicon = await evaluate(tab.id, `(async () => {
+    const link = document.querySelector('link[rel="icon"]');
+    if (!link) return { exists: false };
+    const res = await fetch(link.href);
+    const body = await res.text();
+    return {
+      exists: true,
+      type: link.getAttribute("type"),
+      sameOrigin: link.href.startsWith(location.origin + "/"),
+      ok: res.ok,
+      contentType: res.headers.get("content-type"),
+      hasViewBox: body.includes('viewBox="0 0 49 22"'),
+      hasPrimary: body.includes("#FF5E1F"),
+      hasSecondary: body.includes("#FF9911"),
+    };
+  })()`);
+  assert.deepEqual(favicon, {
+    exists: true,
+    type: "image/svg+xml",
+    sameOrigin: true,
+    ok: true,
+    contentType: "image/svg+xml",
+    hasViewBox: true,
+    hasPrimary: true,
+    hasSecondary: true,
+  });
+  console.log("manifest PNG icons and options SVG favicon verified");
+}
+
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidInteractive = false, forbidPlaceholderBar = false }) {
+  const result = await evaluate(sessionId, `(() => {
+    const header = document.querySelector("header");
+    if (!header) return { ok: false, reason: "missing header" };
+    const svg = header.querySelector("svg");
+    if (!svg) return { ok: false, reason: "missing svg" };
+    const heading = header.querySelector("h1");
+    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && el.textContent?.trim() === "Cloudflare Toolkit");
+    if (!label) return { ok: false, reason: "missing label" };
+    const svgRect = svg.getBoundingClientRect();
+    const labelRect = label.getBoundingClientRect();
+    return {
+      ok: true,
+      headingText: heading?.textContent?.trim() ?? null,
+      hasPlaceholderBar: Boolean(header.querySelector('span[aria-hidden="true"]')),
+      hasInteractive: Boolean(header.querySelector("a, button")),
+      ariaHidden: svg.getAttribute("aria-hidden"),
+      viewBox: svg.getAttribute("viewBox"),
+      fills: Array.from(svg.querySelectorAll("path")).map((path) => path.getAttribute("fill")),
+      svgWidth: svgRect.width,
+      svgHeight: svgRect.height,
+      beforeLabel: svgRect.right <= labelRect.left + 0.5,
+      verticalDiff: Math.abs((svgRect.top + svgRect.bottom) / 2 - (labelRect.top + labelRect.bottom) / 2),
+    };
+  })()`);
+
+  assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
+  if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
+  if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
+  if (forbidInteractive) assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
+  assert.equal(result.ariaHidden, "true");
+  assert.equal(result.viewBox, "0 0 49 22");
+  assert.deepEqual(result.fills, ["#FF5E1F", "#FF9911"]);
+  assert(Math.abs(result.svgHeight - expectedHeight) <= 1, `Expected height ~${expectedHeight}px: ${JSON.stringify(result)}`);
+  const expectedWidth = result.svgHeight * (49 / 22);
+  assert(Math.abs(result.svgWidth - expectedWidth) <= 1.2, `Expected 49:22 aspect ratio (~${expectedWidth.toFixed(1)}px): ${JSON.stringify(result)}`);
+  assert(result.beforeLabel, `Logo should appear before Cloudflare Toolkit label: ${JSON.stringify(result)}`);
+  assert(result.verticalDiff <= 3, `Logo should be vertically aligned with label: ${JSON.stringify(result)}`);
+}
+
 async function exerciseDashboard(output, url) {
   let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
+  await verifyExtensionIcons(output, first);
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
@@ -2223,6 +2356,7 @@ async function exerciseDashboard(output, url) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
@@ -2401,6 +2535,7 @@ try {
     assert.equal(details.radius, '8px');
     assert.equal(details.border, 'rgb(23, 23, 23)');
     assert(details.h >= 44, JSON.stringify(details));
+    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, forbidInteractive: true });
 
     if (method === 'keyboard') {
       await pressKey(sessionId, 'Tab', 9);
