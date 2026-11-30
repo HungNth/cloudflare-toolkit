@@ -449,7 +449,7 @@ function ConnectionList({ connections, results, replace, remove }: {
               <p className="wrap-anywhere font-medium">{connection.email}</p>
               <p className="text-sm text-muted-foreground">{connection.accountToken ? "Account API Token" : "User API Token"}</p>
               {result && "error" in result
-                ? <p role="alert" className="text-sm text-destructive">{result.error}</p>
+                ? <p role="alert" className="mt-1 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">{result.error}</p>
                 : <p className="text-sm text-muted-foreground">{result ? `${result.zones.length} domains` : "Checking access…"}</p>}
             </div>
             <div className="flex flex-wrap gap-2">

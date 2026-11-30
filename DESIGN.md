@@ -12,6 +12,7 @@ colors:
   primaryHover: '#ff7037'
   primaryHoverOklch: 'oklch(71.1% 0.188 40.4)'
   primaryPressed: '#d63c01'
+  primaryPressedOklch: 'oklch(58.2% 0.198 36.1)'
   primaryForeground: '#fffbf5'
   primaryForegroundOklch: 'oklch(99% 0.009 78.3)'
 
@@ -26,6 +27,8 @@ colors:
     mutedOklch: 'oklch(98.5% 0 0)'
     mutedForeground: '#737373'
     mutedForegroundOklch: 'oklch(55.6% 0 0)'
+    proxyMuted: '#666666'
+    proxyMutedOklch: 'oklch(51.0% 0 0)'
     accent: '#f4f4f4'
     accentOklch: 'oklch(96.7% 0 0)'
     surfaceSunken: '#f7f7f7'
@@ -37,14 +40,23 @@ colors:
     link: '#be3c04'
     linkOklch: 'oklch(55.05% 0.178 37.3)'
     info: '#0050b5'
+    infoOklch: 'oklch(45.6% 0.174 258.7)'
     infoMuted: '#eff4fd'
+    infoMutedOklch: 'oklch(96.6% 0.013 262.4)'
     success: '#006121'
+    successOklch: 'oklch(42.9% 0.126 147.4)'
     successMuted: '#eff8f1'
+    successMutedOklch: 'oklch(97.0% 0.013 152.6)'
     warning: '#944500'
+    warningOklch: 'oklch(48.4% 0.126 51.3)'
     warningMuted: '#fbf5ec'
+    warningMutedOklch: 'oklch(97.2% 0.014 78.3)'
     danger: '#a9131f'
+    dangerOklch: 'oklch(47.0% 0.180 25.0)'
     dangerMuted: '#fef0ee'
+    dangerMutedOklch: 'oklch(96.6% 0.015 27.3)'
     focusRing: '#181818'
+    focusRingOklch: 'oklch(20.9% 0 0)'
 
   dark:
     background: '#141414'
@@ -57,6 +69,8 @@ colors:
     mutedOklch: 'oklch(26.4% 0 0)'
     mutedForeground: '#a1a1a1'
     mutedForegroundOklch: 'oklch(70.8% 0 0)'
+    proxyMuted: '#a1a1a1'
+    proxyMutedOklch: 'oklch(70.8% 0 0)'
     accent: '#262626'
     accentOklch: 'oklch(26.9% 0 0)'
     surfaceSunken: '#070707'
@@ -68,14 +82,23 @@ colors:
     link: '#ff7037'
     linkOklch: 'oklch(71.1% 0.188 40.4)'
     info: '#79b1f9'
+    infoOklch: 'oklch(75.1% 0.120 255.2)'
     infoMuted: '#09111e'
+    infoMutedOklch: 'oklch(17.7% 0.030 259.7)'
     success: '#69ba7c'
+    successOklch: 'oklch(72.1% 0.121 150.1)'
     successMuted: '#08140b'
+    successMutedOklch: 'oklch(17.6% 0.026 151.3)'
     warning: '#dcaf61'
+    warningOklch: 'oklch(77.9% 0.110 79.8)'
     warningMuted: '#1a1207'
+    warningMutedOklch: 'oklch(18.9% 0.024 75.0)'
     danger: '#f07f77'
+    dangerOklch: 'oklch(72.1% 0.140 25.3)'
     dangerMuted: '#1b0a09'
+    dangerMutedOklch: 'oklch(17.1% 0.030 24.4)'
     focusRing: '#f0e3de'
+    focusRingOklch: 'oklch(92.5% 0.016 42.4)'
 
 typography:
   stacks:
@@ -288,7 +311,7 @@ Surfaces & Borders
 
 Text & Semantic Status
 
-- Light text & status: `foreground` `#181818`, `mutedForeground` `#737373`, `info` `#0050b5` (`infoMuted` `#eff4fd`), `success` `#006121` (`successMuted` `#eff8f1`), `warning` `#944500` (`warningMuted` `#fbf5ec`), `danger` `#a9131f` (`dangerMuted` `#fef0ee`).
+- Light text & status: `foreground` `#181818`, `mutedForeground` `#737373`, `proxyMuted` `#666666` (`DNS only` indicator ensuring `>= 4.5:1` contrast even on `accent` `#f4f4f4` striped rows), `info` `#0050b5` (`infoMuted` `#eff4fd`), `success` `#006121` (`successMuted` `#eff8f1`), `warning` `#944500` (`warningMuted` `#fbf5ec`), `danger` `#a9131f` (`dangerMuted` `#fef0ee`).
 - Dark text & status: `foreground` `#f0e3de` (warm ink matching Docs dark mode), `mutedForeground` `#a1a1a1`, `info` `#79b1f9` (`infoMuted` `#09111e`), `success` `#69ba7c` (`successMuted` `#08140b`), `warning` `#dcaf61` (`warningMuted` `#1a1207`), `danger` `#f07f77` (`dangerMuted` `#1b0a09`).
 - Focus ring: solid `2px` outline using `--foreground` (`#181818` Light / `#f0e3de` Dark) with `2px` offset (`>= 3:1` contrast).
 

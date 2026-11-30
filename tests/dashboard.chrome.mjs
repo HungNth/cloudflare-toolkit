@@ -595,7 +595,7 @@ async function exerciseRecords(tab) {
   }
 
   const dnsOnly = await tableProxyStatus(original.content, "DNS only");
-  assert.equal(dnsOnly.fill, "rgb(115, 115, 115)");
+  assert.equal(dnsOnly.fill, "rgb(102, 102, 102)");
   assert(dnsOnly.shape.length > 0, "The read-only status has a cloud");
 
   const cases = [
@@ -821,9 +821,9 @@ async function measureDashboardFrame(tab, page, width) {
     const groupLabel = Array.from(aside.querySelectorAll("p")).find((el) => el.textContent?.trim().toLowerCase() === "workspace");
     resolve({
       viewport: document.documentElement.clientWidth,
-      header: { left: header.left, right: header.right, width: header.width, height: header.height },
+      header: { left: header.left, right: header.right, width: header.width, height: header.height, bottom: header.bottom },
       aside: {
-        left: asideRect.left, right: asideRect.right, width: asideRect.width,
+        left: asideRect.left, right: asideRect.right, width: asideRect.width, top: asideRect.top,
         borderRightWidth: asideStyle.borderRightWidth,
       },
       activeBorderTop: activeStyle?.borderTopWidth ?? null,
@@ -837,6 +837,8 @@ async function measureDashboardFrame(tab, page, width) {
   })))`));
   assert.equal(frame.pageOverflows, false, `${page} overflows at ${width}px: ${JSON.stringify(frame)}`);
   assert(Math.abs(frame.header.left) <= 1 && Math.abs(frame.header.right - frame.viewport) <= 1, `${page} header must be full width at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.height - 56) <= 1, `${page} header height must be 56px at ${width}px: ${JSON.stringify(frame)}`);
+  assert(frame.aside.top >= frame.header.bottom - 0.5, `${page} sidebar must not overlap 56px header: ${JSON.stringify(frame)}`);
   assert(Math.abs(frame.aside.left) <= 1, `${page} sidebar must pin to left edge at ${width}px: ${JSON.stringify(frame)}`);
   assert(Math.abs(frame.aside.width - 224) <= 1, `${page} sidebar width must be 224px at ${width}px: ${JSON.stringify(frame)}`);
   assert.equal(frame.aside.borderRightWidth, "1px", `${page} sidebar must have border-r: ${JSON.stringify(frame)}`);
@@ -1069,15 +1071,20 @@ async function exerciseBulkProxy(tab) {
   await see(tab, "SRV", "table");
   const striped = await evaluate(tab.id, `(() => {
     const rows = [...document.querySelectorAll("tbody tr")];
+    const evenStatus = rows[1].querySelector("td:nth-last-child(2) span");
     return {
       count: rows.length,
       oddBg: getComputedStyle(rows[0]).backgroundColor,
       evenBg: getComputedStyle(rows[1]).backgroundColor,
+      evenStatusText: evenStatus?.textContent?.trim() ?? null,
+      evenStatusColor: evenStatus ? getComputedStyle(evenStatus).color : null,
     };
   })()`);
   assert.equal(striped.count, 6);
   assert.equal(striped.oddBg, "rgba(0, 0, 0, 0)", JSON.stringify(striped));
   assert.equal(striped.evenBg, "rgb(244, 244, 244)", JSON.stringify(striped));
+  assert.equal(striped.evenStatusText, "DNS only", JSON.stringify(striped));
+  assert(contrast(striped.evenStatusColor, striped.evenBg) >= 4.5, `DNS only on striped row must pass AA contrast: ${JSON.stringify(striped)}`);
 
   await setRowSelected(tab, `Select CAA ${zoneA.name}`, true);
   await see(tab, "Edit 0 records");
@@ -2467,7 +2474,7 @@ async function exerciseReplaceBackup(output, url, path) {
   console.log("existing Toolkit backup restore: two passwords, two tabs, cancellation, tampering, quota failure and restart");
 }
 
-function parseRgb(color) {
+function parseColor(color) {
   const rgbMatch = /^rgba?\((\d+), (\d+), (\d+)(?:, ([0-9.]+))?\)$/.exec(color);
   if (rgbMatch) {
     return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3]), rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4])];
@@ -2494,14 +2501,14 @@ function parseRgb(color) {
 }
 
 function compositeOver(foreground, backdrop) {
-  const [fr, fg, fb, fa] = parseRgb(foreground);
+  const [fr, fg, fb, fa] = parseColor(foreground);
   if (fa >= 1) return `rgb(${fr}, ${fg}, ${fb})`;
-  const [br, bg, bb] = parseRgb(backdrop);
+  const [br, bg, bb] = parseColor(backdrop);
   return `rgb(${Math.round(fa * fr + (1 - fa) * br)}, ${Math.round(fa * fg + (1 - fa) * bg)}, ${Math.round(fa * fb + (1 - fa) * bb)})`;
 }
 
 function luminance(color) {
-  const [r, g, b, a] = parseRgb(color);
+  const [r, g, b, a] = parseColor(color);
   assert.equal(a, 1, `Expected an opaque RGB color for luminance, got ${color}`);
   const linear = [r, g, b].map((value) => {
     const channel = value / 255;
@@ -2974,12 +2981,34 @@ async function verifyBundledFonts(sessionId, { checkMono = false } = {}) {
   if (checkMono) assert.equal(loaded.monoLoaded, true, `JetBrains Mono Variable font failed to load: ${JSON.stringify(loaded)}`);
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, expectDocsShell = false, forbidPlaceholderBar = false }) {
+async function verifyDocsHeaderShell(sessionId) {
+  const header = await evaluate(sessionId, `(() => {
+    const el = document.querySelector("header");
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return {
+      position: style.position,
+      top: style.top,
+      height: rect.height,
+      left: rect.left,
+      right: rect.right,
+      viewportWidth: document.documentElement.clientWidth,
+      backdrop: style.backdropFilter || style.webkitBackdropFilter || "",
+    };
+  })()`);
+  assert(header, "Missing options header");
+  assert.equal(header.position, "sticky", JSON.stringify(header));
+  assert.equal(header.top, "0px", JSON.stringify(header));
+  assert(Math.abs(header.height - 56) <= 1, `Expected 56px Docs header height: ${JSON.stringify(header)}`);
+  assert(Math.abs(header.left) <= 1 && Math.abs(header.right - header.viewportWidth) <= 1, `Expected full-width header: ${JSON.stringify(header)}`);
+  assert.match(header.backdrop, /blur\(/, `Expected backdrop blur on Docs header: ${JSON.stringify(header)}`);
+}
+
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
-    const headerStyle = getComputedStyle(header);
-    const headerRect = header.getBoundingClientRect();
     const svg = header.querySelector("svg");
     if (!svg) return { ok: false, reason: "missing svg" };
     const heading = header.querySelector("h1");
@@ -2994,13 +3023,6 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
     return {
       ok: true,
       headingText: norm(heading?.textContent) || null,
-      headerPosition: headerStyle.position,
-      headerTop: headerStyle.top,
-      headerHeight: headerRect.height,
-      headerLeft: headerRect.left,
-      headerRight: headerRect.right,
-      viewportWidth: document.documentElement.clientWidth,
-      headerBackdrop: headerStyle.backdropFilter || headerStyle.webkitBackdropFilter || "",
       wordmarkTransform: wordmark ? getComputedStyle(wordmark).textTransform : null,
       badgeText: norm(badge?.textContent) || null,
       badgeTransform: badgeStyle?.textTransform ?? null,
@@ -3025,13 +3047,6 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
     assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
     assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
   }
-  if (expectDocsShell) {
-    assert.equal(result.headerPosition, "sticky", JSON.stringify(result));
-    assert.equal(result.headerTop, "0px", JSON.stringify(result));
-    assert(Math.abs(result.headerHeight - 56) <= 1, `Expected 56px Docs header height: ${JSON.stringify(result)}`);
-    assert(Math.abs(result.headerLeft) <= 1 && Math.abs(result.headerRight - result.viewportWidth) <= 1, `Expected full-width header: ${JSON.stringify(result)}`);
-    assert.match(result.headerBackdrop, /blur\(/, `Expected backdrop blur on Docs header: ${JSON.stringify(result)}`);
-  }
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
   assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
@@ -3052,7 +3067,8 @@ async function exerciseDashboard(output, url, popupUrl) {
     await expectAppearance(first, appearance);
   }
   await verifyExtensionIcons(output, first);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, expectDocsShell: true, forbidPlaceholderBar: true });
+  await verifyDocsHeaderShell(first.id);
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
   const vaultCard = await evaluate(first.id, `(() => {
     const section = document.querySelector("main section");
     const cta = document.querySelector('main button[type="submit"]');
@@ -3086,7 +3102,8 @@ async function exerciseDashboard(output, url, popupUrl) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, expectDocsShell: true, forbidPlaceholderBar: true });
+  await verifyDocsHeaderShell(first.id);
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });

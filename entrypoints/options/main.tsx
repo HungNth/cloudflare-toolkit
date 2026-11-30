@@ -57,8 +57,8 @@ function App() {
 
   return (
     <div className="min-h-dvh bg-background font-sans text-foreground">
-      <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur-lg">
-        <div className="flex h-14 w-full items-center justify-between gap-3 px-4 lg:px-6">
+      <header className="sticky top-0 z-30 h-14 border-b border-border bg-card/80 backdrop-blur-lg">
+        <div className="flex h-full w-full items-center justify-between gap-3 px-4 lg:px-6">
           <span className="inline-flex items-center gap-2">
             <CloudflareBrand size="md" />
           </span>

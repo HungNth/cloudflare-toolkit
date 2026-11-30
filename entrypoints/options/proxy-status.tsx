@@ -3,7 +3,7 @@ import { cn } from "cn";
 
 export function ProxyStatus({ proxied }: { proxied: boolean }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 font-medium whitespace-nowrap", proxied ? "text-link" : "text-muted-foreground")}>
+    <span className={cn("inline-flex items-center gap-1.5 font-medium whitespace-nowrap", proxied ? "text-link" : "text-proxy-muted")}>
       <svg aria-hidden="true" viewBox="0 0 24 16" fill="currentColor" className="size-5 shrink-0">
         <path d="M4.5 13H15l2.1-5.4C16.7 5 14.7 3 12 3 9.7 3 7.8 4.4 7 6.5A3.5 3.5 0 1 0 4.5 13Z" />
         <path d="M17.1 13H20a3 3 0 1 0-.7-5.9Z" />

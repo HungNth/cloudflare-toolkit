@@ -46,7 +46,7 @@ export function ThemeMenu({ theme }: { theme: Theme }) {
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      {error && <p role="alert" className="absolute right-0 z-10 mt-1 w-max rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive shadow-md">Could not change the theme.</p>}
+      {error && <p role="alert" className="absolute right-0 z-10 mt-1 w-max rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive shadow-lg">Could not change the theme.</p>}
     </div>
   );
 }

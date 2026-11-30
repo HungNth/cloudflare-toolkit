@@ -37,7 +37,7 @@ export function VaultScreen({ create }: { create: boolean }) {
           {create && <Field label="Confirm vault password" name="confirmation" type="password" required autoComplete="new-password" />}
           {create && <p className="text-sm text-muted-foreground">Use at least 12 characters. Keep a copy of your API tokens in case you forget this password.</p>}
           {error && <ErrorMessage message={error} />}
-          <Button size="cta" type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
+          <Button size="lg" type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
         </form>
         {create
           ? <Button ref={restoreButton} className="justify-self-start" type="button" variant="outline"

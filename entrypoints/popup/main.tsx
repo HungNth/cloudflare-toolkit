@@ -25,14 +25,14 @@ function Popup() {
       </header>
       <div className="p-4">
         <Button
-          size="cta"
+          size="lg"
           className="w-full"
           type="button"
           onClick={() => void browser.runtime.openOptionsPage().catch(() => setError(true))}
         >
           Open Cloudflare Toolkit
         </Button>
-        {error && <p role="alert" className="mt-2 text-sm text-destructive">Could not open the Toolkit.</p>}
+        {error && <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">Could not open the Toolkit.</p>}
       </div>
     </main>
   );

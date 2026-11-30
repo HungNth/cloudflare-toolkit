@@ -11,8 +11,8 @@
   --card: light-dark(#ffffff, #0f0f0f);
   --muted: light-dark(#fafafa, #252525);
   --muted-foreground: light-dark(#737373, #a1a1a1);
+  --proxy-muted: light-dark(#666666, #a1a1a1);
   --accent: light-dark(#f4f4f4, #262626);
-  --surface-sunken: light-dark(#f7f7f7, #070707);
   --primary: #ff5e1e;
   --primary-hover: #ff7037;
   --primary-pressed: #d63c01;
@@ -21,12 +21,8 @@
   --border-strong: light-dark(#d4d4d4, #404040);
   --control: light-dark(#8c8c8c, #737373);
   --link: light-dark(#be3c04, #ff7037);
-  --info: light-dark(#0050b5, #79b1f9);
-  --info-muted: light-dark(#eff4fd, #09111e);
   --success: light-dark(#006121, #69ba7c);
-  --success-muted: light-dark(#eff8f1, #08140b);
   --warning: light-dark(#944500, #dcaf61);
-  --warning-muted: light-dark(#fbf5ec, #1a1207);
   --destructive: light-dark(#a9131f, #f07f77);
   --destructive-muted: light-dark(#fef0ee, #1b0a09);
   --destructive-action: #a9131f;
@@ -59,8 +55,8 @@ body {
   --color-primary-foreground: var(--primary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-proxy-muted: var(--proxy-muted);
   --color-accent: var(--accent);
-  --color-surface-sunken: var(--surface-sunken);
   --color-control: var(--control);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
@@ -68,12 +64,8 @@ body {
   --color-destructive-muted: var(--destructive-muted);
   --color-destructive-action: var(--destructive-action);
   --color-link: var(--link);
-  --color-info: var(--info);
-  --color-info-muted: var(--info-muted);
   --color-success: var(--success);
-  --color-success-muted: var(--success-muted);
   --color-warning: var(--warning);
-  --color-warning-muted: var(--warning-muted);
   --color-ring: var(--ring);
   --radius-lg: var(--radius);
 }
