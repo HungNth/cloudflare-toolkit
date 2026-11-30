@@ -83,12 +83,7 @@ const domainStatusColors = new Map([
   ["pending", "text-amber-800"],
 ]);
 
-export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
-  zone: Zone;
-  refresh: () => void;
-  refreshing: boolean;
-  refreshError?: string;
-}) {
+function useNameserverCopy() {
   const [copied, setCopied] = useState<{ nameserver: string }>();
   const { busy, error, run } = useAction();
 
@@ -99,6 +94,62 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
     }, 2000);
     return () => window.clearTimeout(timer);
   }, [copied]);
+
+  function copy(nameserver: string) {
+    void run(async () => {
+      try {
+        await navigator.clipboard.writeText(nameserver);
+        setCopied({ nameserver });
+      } catch (error) {
+        setCopied((current) => current?.nameserver === nameserver ? undefined : current);
+        throw error;
+      }
+    });
+  }
+
+  return { copiedNameserver: copied?.nameserver, copying: busy, copyError: error, copy };
+}
+
+function NameserverList({ zone, copiedNameserver, copying, copy }: {
+  zone: Zone;
+  copiedNameserver?: string;
+  copying: boolean;
+  copy: (nameserver: string) => void;
+}) {
+  const nameservers = zone.type === "full" && Array.isArray(zone.name_servers)
+    ? zone.name_servers.filter((name) => typeof name === "string" && name)
+    : [];
+  if (!nameservers.length) return null;
+
+  return (
+    <div className="grid gap-2 text-sm">
+      <h2 className="font-semibold">Cloudflare nameservers</h2>
+      <ul className="grid gap-1">
+        {nameservers.map((nameserver) => {
+          const confirmed = copiedNameserver === nameserver;
+          return (
+            <li key={nameserver} className="flex flex-wrap items-center gap-2">
+              <span className="wrap-anywhere font-mono text-xs">{nameserver}</span>
+              <Button type="button" variant="outline" size="xs" className="w-16 aria-disabled:cursor-not-allowed"
+                aria-label={`${confirmed ? "Copied" : "Copy"} ${nameserver}`}
+                disabled={copying} focusableWhenDisabled onClick={() => copy(nameserver)}>
+                {confirmed ? <span className="text-green-800">Copied</span> : "Copy"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
+  zone: Zone;
+  refresh: () => void;
+  refreshing: boolean;
+  refreshError?: string;
+}) {
+  const { copiedNameserver, copying, copyError, copy } = useNameserverCopy();
 
   const refreshButton = (
     <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>
@@ -114,65 +165,34 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
     ) : null;
   }
 
-  const nameservers = zone.type === "full" && Array.isArray(zone.name_servers)
-    ? zone.name_servers.filter((name) => typeof name === "string" && name)
-    : [];
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;
   return (
-    <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} render={<section />} aria-label="Domain setup"
-      className="grid gap-3 rounded-lg border border-border bg-background p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
-          <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
-          <span role="status">
-            Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
-          </span>
-        </Collapsible.Trigger>
-        {refreshButton}
-      </div>
-      {refreshError && <ErrorMessage message={refreshError} />}
-      <Collapsible.Panel className="grid gap-3">
-        {nameservers.length > 0 && (
-          <>
-            <div className="grid gap-2 text-sm">
-              <h2 className="font-semibold">Cloudflare nameservers</h2>
-              <ul className="grid gap-1">
-                {nameservers.map((nameserver) => {
-                  const confirmed = copied?.nameserver === nameserver;
-                  return (
-                    <li key={nameserver} className="flex flex-wrap items-center gap-2">
-                      <span className="wrap-anywhere font-mono text-xs">{nameserver}</span>
-                      <Button type="button" variant="outline" size="xs" className="w-16"
-                        aria-label={`${confirmed ? "Copied" : "Copy"} ${nameserver}`}
-                        disabled={busy} focusableWhenDisabled onClick={() => void run(async () => {
-                          try {
-                            await navigator.clipboard.writeText(nameserver);
-                            setCopied({ nameserver });
-                          } catch (error) {
-                            setCopied((current) => current?.nameserver === nameserver ? undefined : current);
-                            throw error;
-                          }
-                        })}>
-                        {confirmed ? <span className="text-green-800">Copied</span> : "Copy"}
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <span role="status" className="sr-only">{copied && !busy && !error && `Copied ${copied.nameserver}`}</span>
-            </div>
-          </>
-        )}
-        {zone.status === "pending" && (
-          <p className="text-sm text-muted-foreground">
-            Review your DNS records or use <strong>Import and Export</strong> to import a BIND zone file before changing nameservers at your registrar.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
+    <section aria-label="Domain setup" className="grid gap-3 rounded-lg border border-border bg-background p-4">
+      <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
+            <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
+            <span role="status">
+              Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
+            </span>
+          </Collapsible.Trigger>
+          {refreshButton}
         </div>
-        {error && <ErrorMessage message={`Could not copy nameserver. ${error}`} />}
-      </Collapsible.Panel>
-    </Collapsible.Root>
+        {refreshError && <ErrorMessage message={refreshError} />}
+        <Collapsible.Panel className="grid gap-3">
+          <NameserverList zone={zone} copiedNameserver={copiedNameserver} copying={copying} copy={copy} />
+          {zone.status === "pending" && (
+            <p className="text-sm text-muted-foreground">
+              Review your DNS records or use <strong>Import and Export</strong> to import a BIND zone file before changing nameservers at your registrar.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
+          </div>
+        </Collapsible.Panel>
+      </Collapsible.Root>
+      <span role="status" className="sr-only">{copiedNameserver && !copying && !copyError && `Copied ${copiedNameserver}`}</span>
+      {copyError && <ErrorMessage message={`Could not copy nameserver. ${copyError}`} />}
+    </section>
   );
 }
