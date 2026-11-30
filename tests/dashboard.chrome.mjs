@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createDecipheriv, pbkdf2Sync } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Use a disposable Chrome profile and intercept Cloudflare at the HTTP boundary.
 const profile = mkdtempSync(join(tmpdir(), 'toolkit-dns-profile.'));
-function startChrome() {
+function startChrome(userDataDir = profile) {
   const chrome = spawn(process.env.TOOLKIT_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     ...(process.env.TOOLKIT_HEADED ? [] : ['--headless']),
     '--host-resolver-rules=MAP api.cloudflare.com ~NOTFOUND',
     '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
-    `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'data:text/html,Toolkit%20test%20tab',
+    `--user-data-dir=${userDataDir}`, '--no-first-run', '--no-default-browser-check', 'data:text/html,Toolkit%20test%20tab',
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const events = new Map();
   let stderr = '';
@@ -2053,6 +2053,149 @@ async function downloadToolkitBackup(tab, directory, sourcePassword = password) 
   return path;
 }
 
+async function createToolkitBackupFixture(url) {
+  const tab = await openDashboard(url);
+  await see(tab, "Set up your vault", "h1");
+  await fill(tab, "password", password);
+  await fill(tab, "confirmation", password);
+  await click(tab, "Create vault");
+  await click(tab, "Connections");
+  await connect(tab, firstEmail, firstToken);
+  await connect(tab, secondEmail, secondToken, { account: true });
+  await click(tab, "Domains");
+  await selectOption(tab, "sort", "email");
+  await click(tab, "Settings");
+  await selectOption(tab, "theme", "dark");
+  await expectAppearance(tab, "dark");
+  return downloadToolkitBackup(tab, resolve(profile, "backup-fixture"));
+}
+
+async function chooseToolkitBackup(tab, path) {
+  const { root } = await send("DOM.getDocument", {}, tab.id);
+  const { nodeId } = await send("DOM.querySelector", {
+    nodeId: root.nodeId, selector: '[role="dialog"] input[type="file"]',
+  }, tab.id);
+  assert(nodeId, "The backup file picker was missing");
+  await send("DOM.setFileInputFiles", { nodeId, files: [path] }, tab.id);
+}
+
+async function exerciseFreshBackupRestore(output, url, backupPath) {
+  const userDataDir = resolve(profile, "fresh-restore-profile");
+  async function restartChrome() {
+    await chrome.close();
+    chrome = startChrome(userDataDir);
+    const { id } = await send("Extensions.loadUnpacked", { path: output });
+    assert(url.startsWith(`chrome-extension://${id}/`));
+  }
+
+  await restartChrome();
+  const first = await openDashboard(url);
+  const second = await openDashboard(`${url}#settings`);
+  for (const tab of [first, second]) await see(tab, "Set up your vault", "h1");
+  const dialog = '[role="dialog"]';
+  const beforeWrites = writes().length;
+  const previousPreferences = { toolkitTheme: "light", toolkitDomainSort: "account" };
+  await evaluate(first.id, `chrome.storage.local.set(${JSON.stringify(previousPreferences)})`);
+
+  async function enterBackup(path, sourcePassword = password) {
+    await click(first, "Restore from backup");
+    await see(first, "Restore from backup", dialog);
+    await chooseToolkitBackup(first, path);
+    await fill(first, "backupPassword", sourcePassword);
+  }
+
+  async function cancelRestore() {
+    await click(first, "Cancel", dialog);
+    await eventually("restore dialog closed", () => evaluate(first.id, '!document.querySelector("[role=dialog]")'));
+    await eventually("focus returned to Restore from backup", () =>
+      evaluate(first.id, 'document.activeElement?.textContent.trim() === "Restore from backup"'));
+    for (const tab of [first, second]) {
+      await see(tab, "Set up your vault", "h1");
+      await expectAppearance(tab, "light");
+    }
+    assert.deepEqual(await evaluate(first.id, `chrome.storage.local.get(${JSON.stringify([...Object.keys(previousPreferences), "toolkitVault"])})`),
+      previousPreferences);
+    assert.deepEqual(await evaluate(first.id, "chrome.storage.session.get(null)"), {});
+  }
+
+  await enterBackup(backupPath);
+  await cancelRestore();
+  const envelope = JSON.parse(readFileSync(backupPath, "utf8"));
+  const tampered = Buffer.from(envelope.ciphertext, "base64");
+  tampered[0] ^= 1;
+  const key = pbkdf2Sync(password, Buffer.from(envelope.salt, "base64"), 600_000, 32, "sha256");
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const connection = { id: "815ce692-761d-4d6a-b99e-c3e1833f0419", email: firstEmail, token: firstToken, accountToken: false };
+  const duplicateIds = Buffer.concat([cipher.update(JSON.stringify({
+    connections: [connection, { ...connection, email: secondEmail }], theme: "dark", domainSort: "email",
+  })), cipher.final(), cipher.getAuthTag()]);
+  const rejected = [
+    ["malformed", "{", "Choose a valid Toolkit backup file."],
+    ["unsupported", JSON.stringify({ ...envelope, version: 2 }), "This Toolkit backup version is unsupported."],
+    ["tampered", JSON.stringify({ ...envelope, ciphertext: tampered.toString("base64") }), "Could not unlock this backup."],
+    ["duplicate-ids", JSON.stringify({ ...envelope, iv: iv.toString("base64"), ciphertext: duplicateIds.toString("base64") }), "Choose a valid Toolkit backup file."],
+  ];
+  for (const [name, contents, error] of rejected) {
+    const path = resolve(profile, `${name}.json`);
+    writeFileSync(path, contents);
+    await enterBackup(path);
+    await click(first, "Restore backup", dialog);
+    await see(first, error, `${dialog} [role="alert"]`);
+    await cancelRestore();
+  }
+
+  await enterBackup(backupPath, "wrong vault password");
+  await click(first, "Restore backup", dialog);
+  await see(first, "Could not unlock this backup.", `${dialog} [role="alert"]`);
+  await cancelRestore();
+
+  await evaluate(first.id, `(async () => {
+    const storage = chrome.storage.local;
+    const remaining = storage.QUOTA_BYTES - await storage.getBytesInUse(null);
+    await storage.set({ padding: "x".repeat(remaining - 64) });
+  })()`);
+  await enterBackup(backupPath);
+  await click(first, "Restore backup", dialog);
+  await see(first, "Could not save the restored Vault.", `${dialog} [role="alert"]`);
+  await cancelRestore();
+  await evaluate(first.id, 'chrome.storage.local.remove("padding")');
+
+  await enterBackup(backupPath);
+  await click(first, "Restore backup", dialog);
+
+  async function seeRestoredDomains(tab) {
+    await see(tab, "Domains", "h1");
+    await see(tab, firstEmail, "table");
+    await see(tab, secondEmail, "table");
+    await expectAppearance(tab, "dark");
+    await eventually("restored Domain sort", () => evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\')?.value === "email"'));
+  }
+
+  for (const tab of [first, second]) {
+    await seeRestoredDomains(tab);
+    assert.equal(await evaluate(tab.id, "location.href"), url);
+  }
+  for (const [email, token] of [[firstEmail, firstToken], [secondEmail, secondToken]]) {
+    const beforeRequests = requests.length;
+    await click(first, zoneA.name);
+    await click(first, email, dialog);
+    await see(first, "CAA", "table");
+    assert(requests.slice(beforeRequests).some((request) => request.token === token &&
+      request.pathname.endsWith(`/${zoneA.id}/dns_records`)));
+    await click(first, "Back to domains");
+  }
+
+  await restartChrome();
+  const restarted = await openDashboard(url);
+  await see(restarted, "Unlock your vault", "h1");
+  await fill(restarted, "password", password);
+  await click(restarted, "Unlock vault");
+  await seeRestoredDomains(restarted);
+  assert.equal(writes().length, beforeWrites);
+  console.log("Fresh Chrome preserves preferences on rejected restores, restores the Toolkit backup in both tabs, and unlocks with the source password after restart");
+}
+
 async function exerciseBackupExport(tab) {
   const directory = resolve(profile, "backup-rejected-downloads");
   const beforeWrites = writes().length;
@@ -2110,6 +2253,7 @@ async function exerciseBackupExport(tab) {
   await click(tab, "Domains");
   await selectOption(tab, "sort", "name");
   console.log("Toolkit backup export verifies the password, downloads encrypted connections and preferences, and makes no DNS changes");
+  return path;
 }
 
 async function emulateAppearance(tab, appearance) {
@@ -2638,7 +2782,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   await see(first, "User API Token");
   await see(first, "Account API Token");
   await click(first, "Domains");
-  await exerciseBackupExport(first);
+  const backupPath = await exerciseBackupExport(first);
   await click(first, "Connections");
   discoverMore = true;
   await click(first, "Refresh domains");
@@ -2759,6 +2903,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   assert.equal(afterReset.toolkitTheme, "dark");
   assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort" && key !== "toolkitTheme"), []);
   console.log("overlap, replacement, local removal, encrypted storage, shared lock, password rejection, Chrome restart and vault reset");
+  return backupPath;
 }
 
 try {
@@ -2773,7 +2918,8 @@ try {
   assert.equal(manifest.options_ui?.open_in_tab, true);
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
-  for (const method of ['mouse', 'keyboard']) {
+  const freshRestoreOnly = process.argv.includes("--fresh-restore");
+  for (const method of freshRestoreOnly ? [] : ['mouse', 'keyboard']) {
     const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
     if (options) {
       await see(options, 'Set up your vault', 'h1');
@@ -2870,7 +3016,10 @@ try {
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
   }
-  await exerciseDashboard(output, dashboardUrl, popupUrl);
+  const backupPath = freshRestoreOnly
+    ? await createToolkitBackupFixture(dashboardUrl)
+    : await exerciseDashboard(output, dashboardUrl, popupUrl);
+  await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

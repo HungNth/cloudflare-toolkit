@@ -439,6 +439,8 @@ The popup action **Open Cloudflare Toolkit** opens the options page. Use the sam
 
 Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, **Settings**, and **DNS Records**. Order the navigation **Domains**, **Connections**, **Settings**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
 
+On Vault setup, offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. After a successful restore, open **Domains** in every Options tab and use the backup password for future unlocks.
+
 On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance section. Remember one preference per Chrome profile and update all open Toolkit views immediately, including the popup and Vault screens. **System** is the default and follows changes to the system appearance while the extension is open. Use warm charcoal surfaces in dark mode. Brighten status text and links for dark surfaces and use the error text color to outline destructive buttons.
 
 Place a **Theme** icon button at the right of each header, including Vault setup and unlock. Use a monitor for **System**, a moon for **Dark**, and a sun for **Light**. Open a keyboard-accessible menu with a checkmark beside the saved preference. A dark system appearance keeps **System** checked when that is the saved preference.

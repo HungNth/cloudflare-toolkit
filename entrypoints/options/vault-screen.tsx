@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { openVault, resetVault } from "@/lib/vault";
+import { openVault, resetVault, restoreNewVault } from "@/lib/vault";
 
 import { Confirm, ErrorMessage, Field, formData, useAction } from "./controls";
+import { RestoreBackupForm } from "./restore-backup";
 
 export function VaultScreen({ create }: { create: boolean }) {
   const [reset, setReset] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const restoreButton = useRef<HTMLButtonElement>(null);
   const { busy, error, run } = useAction();
 
   return (
@@ -36,8 +39,13 @@ export function VaultScreen({ create }: { create: boolean }) {
           {error && <ErrorMessage message={error} />}
           <Button type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
         </form>
-        {!create && <Button className="justify-self-start" type="button" variant="link" onClick={() => setReset(true)}>Forgot password?</Button>}
+        {create
+          ? <Button ref={restoreButton} className="justify-self-start" type="button" variant="outline"
+              disabled={busy} onClick={() => setRestoring(true)}>Restore from backup</Button>
+          : <Button className="justify-self-start" type="button" variant="link" onClick={() => setReset(true)}>Forgot password?</Button>}
       </section>
+      {restoring && <RestoreBackupForm description="Choose a Toolkit backup and enter the Vault password used to export it. Use that password to unlock this Vault after restore."
+        restore={restoreNewVault} dismiss={() => setRestoring(false)} finalFocus={restoreButton} />}
       {reset && <Confirm title="Clear this vault?" description="This removes all saved connections from this device. You will need your API tokens to add them again."
         actionLabel="Clear vault" dismiss={() => setReset(false)} confirm={resetVault} />}
     </main>

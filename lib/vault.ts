@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 
-import { domainSortKey, isDomainSort } from "./preferences";
-import { isThemePreference, themePreferenceKey } from "./theme";
+import { domainSortKey, isDomainSort, type DomainSort } from "./preferences";
+import { isThemePreference, themePreferenceKey, type ThemePreference } from "./theme";
 
 interface Credential {
   id: string;
@@ -21,12 +21,20 @@ interface EncryptedVault {
 interface UnlockSession {
   id: string;
   key: string;
+  salt: string;
+}
+
+interface BackupPayload {
+  connections: Credential[];
+  theme: ThemePreference;
+  domainSort: DomainSort;
 }
 
 const vaultKey = "toolkitVault";
 const sessionKey = "toolkitUnlock";
 const backupFormat = "cloudflare-toolkit-backup";
 const backupVersion = 1;
+const maxBackupSize = 16 * 1024 * 1024;
 
 export type VaultState =
   | { status: "new" | "locked" }
@@ -56,13 +64,11 @@ async function encrypt(salt: string, key: string, value: unknown): Promise<Encry
   return { salt, iv: iv.toBase64(), ciphertext: new Uint8Array(ciphertext).toBase64() };
 }
 
-async function decrypt(encrypted: EncryptedVault, key: string): Promise<unknown> {
+async function decryptBytes(iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<ArrayBuffer>, key: string): Promise<unknown> {
   const bytes = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: Uint8Array.fromBase64(encrypted.iv) },
-    await aesKey(key),
-    Uint8Array.fromBase64(encrypted.ciphertext),
+    { name: "AES-GCM", iv }, await aesKey(key), ciphertext,
   );
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
 async function save(salt: string, key: string, credentials: Credential[]) {
@@ -70,7 +76,7 @@ async function save(salt: string, key: string, credentials: Credential[]) {
 }
 
 async function decryptVault(vault: EncryptedVault, key: string): Promise<Credential[]> {
-  return (await decrypt(vault, key)) as Credential[];
+  return (await decryptBytes(Uint8Array.fromBase64(vault.iv), Uint8Array.fromBase64(vault.ciphertext), key)) as Credential[];
 }
 
 async function verifyPassword(vault: EncryptedVault, password: string) {
@@ -86,8 +92,14 @@ async function storedVault(): Promise<EncryptedVault | undefined> {
   return (await browser.storage.local.get(vaultKey))[vaultKey] as EncryptedVault | undefined;
 }
 
-async function session(): Promise<UnlockSession | undefined> {
-  return (await browser.storage.session.get(sessionKey))[sessionKey] as UnlockSession | undefined;
+async function session(vault: EncryptedVault | undefined): Promise<UnlockSession | undefined> {
+  if (!vault) return;
+  const unlock = (await browser.storage.session.get(sessionKey))[sessionKey] as UnlockSession | undefined;
+  return unlock?.salt === vault.salt ? unlock : undefined;
+}
+
+async function startSession(salt: string, key: string) {
+  await browser.storage.session.set({ [sessionKey]: { id: crypto.randomUUID(), key, salt } });
 }
 
 // Serialize vault and session changes across every open Toolkit tab.
@@ -96,7 +108,8 @@ function exclusive<T>(action: () => Promise<T>): Promise<T> {
 }
 
 async function requireUnlockedVault(sessionId: string) {
-  const [vault, unlock] = await Promise.all([storedVault(), session()]);
+  const vault = await storedVault();
+  const unlock = await session(vault);
   if (!vault || unlock?.id !== sessionId) throw new Error("Unlock the vault to continue.");
   return { vault, unlock };
 }
@@ -108,8 +121,9 @@ async function requireVault(sessionId: string) {
 
 export function readVault(): Promise<VaultState> {
   return exclusive(async () => {
-    const [vault, unlock] = await Promise.all([storedVault(), session()]);
+    const vault = await storedVault();
     if (!vault) return { status: "new" };
+    const unlock = await session(vault);
     if (!unlock) return { status: "locked" };
     const credentials = await decryptVault(vault, unlock.key);
     return {
@@ -134,16 +148,11 @@ export function openVault(password: string, create: boolean) {
   return exclusive(async () => {
     const vault = await storedVault();
     if (create === Boolean(vault)) throw new Error("The vault changed in another tab. Try again.");
-    let key: string;
-    if (vault) {
-      ({ key } = await verifyPassword(vault, password));
-      if (await session()) return;
-    } else {
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      key = await passwordKey(password, salt);
-      await save(salt.toBase64(), key, []);
-    }
-    await browser.storage.session.set({ [sessionKey]: { id: crypto.randomUUID(), key } });
+    const salt = vault?.salt ?? crypto.getRandomValues(new Uint8Array(16)).toBase64();
+    const key = vault ? (await verifyPassword(vault, password)).key : await passwordKey(password, Uint8Array.fromBase64(salt));
+    if (await session(vault)) return;
+    if (!vault) await save(salt, key, []);
+    await startSession(salt, key);
   });
 }
 
@@ -165,15 +174,88 @@ export function exportBackup(sessionId: string, password: string): Promise<strin
   });
 }
 
+function hasFields(value: unknown, ...keys: string[]): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isBackupCredential(value: unknown): value is Credential {
+  return hasFields(value, "id", "email", "token", "accountToken") &&
+    typeof value.id === "string" && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value.id) &&
+    typeof value.email === "string" && value.email.trim().length > 0 &&
+    typeof value.token === "string" && value.token.trim().length > 0 && typeof value.accountToken === "boolean";
+}
+
+function backupBytes(value: unknown) {
+  if (typeof value !== "string") throw new Error();
+  const bytes = Uint8Array.fromBase64(value, { lastChunkHandling: "strict" });
+  if (bytes.toBase64() !== value) throw new Error();
+  return bytes;
+}
+
+async function readBackup(file: File, password: string): Promise<BackupPayload> {
+  const invalidFile = "Choose a valid Toolkit backup file.";
+  if (!file.size || file.size > maxBackupSize) throw new Error(invalidFile);
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(await file.text());
+  } catch {
+    throw new Error(invalidFile);
+  }
+  if (!hasFields(envelope, "format", "version", "salt", "iv", "ciphertext") || envelope.format !== backupFormat) {
+    throw new Error(invalidFile);
+  }
+  if (envelope.version !== backupVersion) throw new Error("This Toolkit backup version is unsupported.");
+  let salt, iv, ciphertext;
+  try {
+    salt = backupBytes(envelope.salt);
+    iv = backupBytes(envelope.iv);
+    ciphertext = backupBytes(envelope.ciphertext);
+    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16) throw new Error();
+  } catch {
+    throw new Error(invalidFile);
+  }
+  let payload: unknown;
+  try {
+    payload = await decryptBytes(iv, ciphertext, await passwordKey(password, salt));
+  } catch {
+    throw new Error("Could not unlock this backup. Check the backup Vault password or choose another file.");
+  }
+  if (!hasFields(payload, "connections", "theme", "domainSort") || !Array.isArray(payload.connections) ||
+      !payload.connections.every(isBackupCredential) || !isThemePreference(payload.theme) || !isDomainSort(payload.domainSort) ||
+      new Set(payload.connections.map(({ id }) => id)).size !== payload.connections.length) {
+    throw new Error(invalidFile);
+  }
+  return { connections: payload.connections, theme: payload.theme, domainSort: payload.domainSort };
+}
+
+export async function restoreNewVault(file: File, password: string) {
+  const { connections, theme, domainSort } = await readBackup(file, password);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await passwordKey(password, salt);
+  const vault = await encrypt(salt.toBase64(), key, connections);
+  return exclusive(async () => {
+    if (await storedVault()) throw new Error("The vault changed in another tab. Try again.");
+    // The staged session only unlocks the vault once its salt is committed.
+    await startSession(vault.salt, key);
+    try {
+      await browser.storage.local.set({ [vaultKey]: vault, [themePreferenceKey]: theme, [domainSortKey]: domainSort });
+    } catch {
+      await browser.storage.session.remove(sessionKey).catch(() => {});
+      throw new Error("Could not save the restored Vault. Try again.");
+    }
+  });
+}
+
 export function lockVault(sessionId: string) {
   return exclusive(async () => {
-    if ((await session())?.id === sessionId) await browser.storage.session.remove(sessionKey);
+    if ((await session(await storedVault()))?.id === sessionId) await browser.storage.session.remove(sessionKey);
   });
 }
 
 export function resetVault() {
   return exclusive(async () => {
-    if (await session()) throw new Error("Lock the vault before clearing it.");
+    if (await session(await storedVault())) throw new Error("Lock the vault before clearing it.");
     await browser.storage.local.remove(vaultKey);
   });
 }
