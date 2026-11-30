@@ -48,13 +48,15 @@ Sau khi build lại, bấm **Reload** trên thẻ Cloudflare Toolkit ở `chrome
 
 Toolkit hiển thị mọi loại bản ghi DNS. Các thao tác thêm, sửa và xóa áp dụng cho `A`, `AAAA`, `CNAME`, `MX` và `TXT`. Trong ô **Name**, nhập tên đầy đủ hoặc dùng `@` cho chính domain đang mở. [Hướng dẫn quản lý bản ghi DNS của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
 
+Trong **DNS Records → Import and Export**, chọn **Export** để tải toàn bộ bản ghi của domain xuống file `<domain>.txt`. Chọn **Import DNS records** để tải lên zone file BIND tối đa 256 KiB. Tùy chọn **Proxy imported DNS records** áp dụng cho các bản ghi đủ điều kiện khi file không chỉ định `cf-proxied`. [Định dạng zone file của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
+
 Khi token hết hạn, vào **Connections → Replace token** để thay token. Nếu vừa đổi quyền hoặc phạm vi zone, bấm **Refresh domains** để tải lại danh sách. **Remove** chỉ gỡ kết nối khỏi Toolkit. Muốn thu hồi token, dùng trang **API Tokens** của Cloudflare.
 
 ## Thêm domain vào Cloudflare
 
 1. Trong **Domains**, bấm **Add domain**, chọn kết nối **Account API Token** và nhập domain gốc đã sở hữu, ví dụ `example.com`. Nếu kết nối chưa thấy domain nào, sao chép **Account ID** từ Cloudflare Dashboard rồi nhập vào Toolkit. [Cách tìm Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
 2. Bấm **Create zone** để tạo zone kiểu **Full setup**. Tài liệu Cloudflare liệt kê `Zone Edit` hoặc `DNS Edit` cho API tạo zone. [Quyền API tạo zone](https://developers.cloudflare.com/api/resources/zones/methods/create/)
-3. Nếu domain đang chạy website hoặc email, bấm **Open Cloudflare DNS** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy** bên cạnh từng nameserver rồi dán vào ô tương ứng tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
+3. Nếu domain đang chạy website hoặc email, vào **Import and Export → Import DNS records** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy** bên cạnh từng nameserver rồi dán vào ô tương ứng tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
 4. Mở lại domain và bấm **Refresh domains** để xem Cloudflare đã chuyển trạng thái từ **Pending** sang **Active** chưa.
 
 ## Khóa vault

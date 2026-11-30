@@ -450,7 +450,7 @@ Trim surrounding whitespace and ignore letter case when matching names. Rank exa
 
 While a DNS add, edit, or delete dialog is open, keep focus in it until the user finishes or cancels the action. Selected record checkboxes alone allow an immediate domain switch. Clear the record selection when the user leaves the domain.
 
-In **Add Cloudflare connection**, list **Account API Token** first and select it by default. Update **Token type** when the entry starts with a recognized token prefix. Allow manual selection for tokens without a recognized prefix.
+In **Add Cloudflare connection**, list **Account API Token** first and select it by default. In **Replace token**, start with the connection's saved token type. In both dialogs, trim surrounding whitespace and update **Token type** as the user enters a token. Select **Account API Token** for `cfat_` and **User API Token** for `cfut_`. Use the recognized type when saving. For a token with an unrecognized prefix, use the user's selection.
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
 
@@ -458,7 +458,11 @@ Each time a domain opens, use its latest **Domain status** to set the initial st
 
 Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. In the expanded card, give each assigned Cloudflare nameserver its own **Copy** button. Copy the hostname exactly and show **Copied** beside the nameserver that was copied.
 
-Give **Name** about two thirds of the width shared by **Name** and **Value**. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT values. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+Give **Name** 24% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+
+Offer **Import and Export** on the DNS Records page for the open domain. In the setup guidance for a **Pending** domain, direct users to this control to import existing records before changing nameservers at their registrar. The same control is available on an **Active** domain.
+
+**Export** downloads the full Cloudflare zone file as `<domain>.txt`, regardless of row selection. For **Import**, let the user choose a zone file and review **Proxy imported DNS records**, selected by default, before submitting. A record's explicit `cf-proxied` tag takes precedence over this choice. After import, refresh the table and show the parsed and added counts when Cloudflare returns them.
 
 Use a header checkbox to select all records in the open domain and show its indeterminate state when only some records are selected. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
 

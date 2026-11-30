@@ -122,10 +122,12 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
                 ))}
               </ul>
             </div>
-            {zone.status === "pending" && (
-              <p className="text-sm text-muted-foreground">Review or import existing DNS records in Cloudflare before changing nameservers at your registrar.</p>
-            )}
           </>
+        )}
+        {zone.status === "pending" && (
+          <p className="text-sm text-muted-foreground">
+            Review your DNS records or use <strong>Import and Export</strong> to import a BIND zone file before changing nameservers at your registrar.
+          </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>

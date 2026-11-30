@@ -7,6 +7,7 @@ import {
   deleteRecord,
   deleteRecordsBatch,
   editableTypes,
+  importRecords,
   listRecords,
   patchRecordsBatch,
   saveRecord,
@@ -21,10 +22,11 @@ import { accessConnection, type Connection } from "@/lib/vault";
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { DomainSetup } from "./domain-onboarding";
+import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
 
 type EditableRecord = DnsRecord & { type: EditableType };
 type RecordDialog =
-  | { action: "add" }
+  | { action: "add" | "import" }
   | { action: "edit" | "delete"; record: EditableRecord }
   | { action: "bulk-edit" | "bulk-delete" };
 
@@ -32,7 +34,7 @@ function editable(record: DnsRecord): record is EditableRecord {
   return editableTypes.some((type) => type === record.type);
 }
 
-function RecordCell({ field, text, id }: { field: "name" | "value"; text: string; id: string }) {
+function RecordCell({ field, text, id }: { field: "name" | "content"; text: string; id: string }) {
   const cell = useRef<HTMLTableCellElement>(null);
   const preview = useRef<HTMLSpanElement>(null);
   const [clipped, setClipped] = useState(false);
@@ -85,7 +87,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
   const [records, setRecords] = useState<DnsRecord[]>();
   const [readError, setReadError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [reloadRequired, setReloadRequired] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState<"batch" | "import">();
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -108,7 +110,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
           const next = new Set([...prior].filter((id) => present.has(id)));
           return next.size === prior.size ? prior : next;
         });
-        setReloadRequired(false);
+        setReloadRequired(undefined);
         setReadError("");
         setLoading(false);
       },
@@ -184,38 +186,55 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
     setDialog(undefined);
   }
 
+  async function uploadZoneFile(file: File, proxied: boolean) {
+    const { result, errors, messages } = await importRecords(zone.id, accessConnection(sessionId, connection.id), file, proxied);
+    const counts: string[] = [];
+    if (typeof result?.total_records_parsed === "number") counts.push(`Parsed ${recordCountLabel(result.total_records_parsed, "DNS record")}`);
+    if (typeof result?.recs_added === "number") counts.push(`${counts.length ? "added" : "Added"} ${recordCountLabel(result.recs_added, "DNS record")}`);
+    const summary = counts.length ? `${counts.join(", ")}.` : errors.length ? "DNS import finished." : "DNS records imported.";
+    setRecords(undefined);
+    reloadRecords();
+    setNotice([
+      summary,
+      errors.length ? `Cloudflare reported errors. ${errors.join(" ")}` : "",
+      messages.length ? `Cloudflare reported notices. ${messages.join(" ")}` : "",
+    ].filter(Boolean).join("\n"));
+  }
+
   return (
     <section className="grid gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Button type="button" variant="link" className="px-0" onClick={back}>Back to domains</Button>
         <div className="w-full sm:w-80">{search}</div>
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid min-w-0 gap-2">
+      <ZoneFileActions zone={zone} access={accessConnection(sessionId, connection.id)} email={connection.email}
+        importDisabled={loading || Boolean(reloadRequired)}
+        onImport={() => { setNotice(""); setDialog({ action: "import" }); }}
+        heading={<div className="grid min-w-0 gap-2">
           <h1 ref={title} tabIndex={-1} className="text-3xl font-semibold tracking-tight">DNS Records</h1>
           <p className="wrap-anywhere text-lg font-semibold">{zone.name}</p>
           <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <div><dt className="text-muted-foreground">Cloudflare account</dt><dd className="wrap-anywhere">{accountLabel}</dd></div>
             <div><dt className="text-muted-foreground">Management email</dt><dd className="wrap-anywhere">{connection.email}</dd></div>
           </dl>
-        </div>
+        </div>}>
         <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
-      </div>
+      </ZoneFileActions>
       <DomainSetup zone={zone} refresh={refresh} refreshing={refreshing} refreshError={refreshError} />
       {(readError || reloadRequired) && (
         <div className="grid gap-2">
           <ErrorMessage message={readError
             ? `${connection.email} · ${readError}`
-            : "Cloudflare did not confirm the bulk DNS change. Reload DNS records before retrying."} />
+            : `Cloudflare did not confirm the ${reloadRequired === "import" ? "import" : "bulk DNS change"}. Reload DNS records before retrying.`} />
           <Button type="button" variant="outline" className="justify-self-start" disabled={loading}
             onClick={reloadRecords}>{reloadRequired || !readError ? "Reload DNS records" : "Retry"}</Button>
         </div>
       )}
-      {notice && <p role="status" className="rounded-lg border border-border bg-muted px-4 py-3 text-sm">{notice}</p>}
+      {notice && <p role="status" className="rounded-lg border border-border bg-muted px-4 py-3 text-sm whitespace-pre-line wrap-anywhere">{notice}</p>}
       {!readError && !records && <p role="status" className="text-sm text-muted-foreground">Loading DNS records…</p>}
       {records && selectedRecords.length > 0 && (
         <BulkActionBar selectedCount={selectedRecords.length} eligibleCount={eligibleRecords.length}
-          disabled={reloadRequired || loading}
+          disabled={Boolean(reloadRequired) || loading}
           onEdit={() => { setNotice(""); setDialog({ action: "bulk-edit" }); }}
           onDelete={() => { setNotice(""); setDialog({ action: "bulk-delete" }); }} />
       )}
@@ -226,8 +245,8 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             <colgroup>
               <col className="w-[6%]" />
               <col className="w-[8%]" />
-              <col className="w-[28%]" />
-              <col className="w-[14%]" />
+              <col className="w-[24%]" />
+              <col className="w-[18%]" />
               <col className="w-[9%]" />
               <col className="w-[8%]" />
               <col className="w-[11%]" />
@@ -243,7 +262,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                       onChange={(event) => toggleAll(event.currentTarget.checked)} />
                   </label>
                 </th>
-                {["Type", "Name", "Value", "TTL", "Priority", "Proxy status", "Actions"].map((heading) => (
+                {["Type", "Name", "Content", "TTL", "Priority", "Proxy status", "Actions"].map((heading) => (
                   <th key={heading} scope="col" className="px-4 py-3 whitespace-nowrap">{heading}</th>
                 ))}
               </tr>
@@ -254,7 +273,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   <td className="px-2 py-1">
                     <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
                       <input type="checkbox" aria-label={`Select ${record.type} ${record.name}`}
-                        aria-describedby={`record-value-${record.id}`}
+                        aria-describedby={`record-content-${record.id}`}
                         checked={selectedIds.has(record.id)} disabled={loading}
                         className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         onChange={(event) => toggleRecord(record.id, event.currentTarget.checked)} />
@@ -262,7 +281,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   </td>
                   <th scope="row" className="px-4 py-1 font-medium wrap-anywhere">{record.type}</th>
                   <RecordCell field="name" id={`record-name-${record.id}`} text={record.name} />
-                  <RecordCell field="value" id={`record-value-${record.id}`}
+                  <RecordCell field="content" id={`record-content-${record.id}`}
                     text={record.content ?? (record.data ? JSON.stringify(record.data) : "–")} />
                   <td className="px-4 py-3 whitespace-nowrap">{record.ttl === 1 ? "Auto" : `${record.ttl} s`}</td>
                   <td className="px-4 py-3">{record.priority ?? "–"}</td>
@@ -277,9 +296,9 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   <td className="px-2 py-1">
                     {editable(record) && (
                       <div className="flex gap-1">
-                        <Button type="button" variant="link" aria-label={`Edit ${record.type} ${record.name}`} aria-describedby={`record-value-${record.id}`}
+                        <Button type="button" variant="link" aria-label={`Edit ${record.type} ${record.name}`} aria-describedby={`record-content-${record.id}`}
                           onClick={() => setDialog({ action: "edit", record })}>Edit</Button>
-                        <Button type="button" variant="ghost" aria-label={`Delete ${record.type} ${record.name}`} aria-describedby={`record-value-${record.id}`}
+                        <Button type="button" variant="ghost" aria-label={`Delete ${record.type} ${record.name}`} aria-describedby={`record-content-${record.id}`}
                           onClick={() => setDialog({ action: "delete", record })}>Delete</Button>
                       </div>
                     )}
@@ -304,7 +323,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             setNotice(`Updated ${recordCountLabel(updated.length, "DNS record")}.`);
             setDialog(undefined);
           }}
-          onUnconfirmed={() => setReloadRequired(true)}
+          onUnconfirmed={() => setReloadRequired("batch")}
           onReload={reloadRecords} />
       )}
       {dialog?.action === "bulk-delete" && (
@@ -322,7 +341,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             setNotice(`Deleted ${recordCountLabel(deletedIds.length, "DNS record")}.`);
             setDialog(undefined);
           }}
-          onUnconfirmed={() => setReloadRequired(true)}
+          onUnconfirmed={() => setReloadRequired("batch")}
           onReload={reloadRecords} />
       )}
       {dialog?.action === "delete" && (
@@ -332,6 +351,11 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       {dialog && (dialog.action === "add" || dialog.action === "edit") && (
         <RecordForm zone={zone} accountLabel={accountLabel} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
           dismiss={() => setDialog(undefined)} save={save} />
+      )}
+      {dialog?.action === "import" && (
+        <ImportRecordsForm zone={zone} accountLabel={accountLabel} email={connection.email}
+          dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => setReloadRequired("import")}
+          reloadRequired={reloadRequired === "import"} reload={reloadRecords} />
       )}
     </section>
   );
