@@ -382,7 +382,7 @@ Show each zone once. If several connections can reach it, show their management 
 
 Keep the current dashboard page in each tab's URL. Reloading **Connections** or **Settings** reopens that page. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
 
-If the connection was removed or the zone is confirmed unavailable through it, return to **Domains** and explain why. Let the user choose another connection. On a temporary network failure, keep the current destination and offer **Retry**.
+If the Connection was removed or the zone is confirmed unavailable through it, discard its cached records for that Connection, return to **Domains**, and explain why. Let the user choose another Connection. On a temporary network failure during the initial load, keep the current destination and offer **Retry**.
 
 Place **Sort by** above the Domains table. Default to **Domain A–Z** and remember the user's choice on this Chrome profile. **Cloudflare account** and **Management email** each sort alphabetically, then by domain name. For a domain with several management emails, sort by the first email alphabetically and display all of them.
 
@@ -400,13 +400,21 @@ In **Add Cloudflare connection**, list **Account API Token** first and select it
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
 
-Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
+When the user reopens a domain through the same Connection in the same dashboard tab, reuse its DNS records for 60 seconds from the last successful full read. After that, load the records again on the next visit. Apply each confirmed record addition, edit, or deletion to both the table and that saved list. If Cloudflare rejects the change, show the error and preserve the records.
+
+After a confirmed DNS change in the Toolkit, mark all other cached lists for that zone as stale across dashboard tabs and Connections. Preserve the displayed table, selection, and open drafts in those tabs. Fetch fresh records through the selected Connection when the user next opens or refreshes that domain, even within the 60-second window.
+
+On **DNS Records**, use the existing **Refresh domain** button to fetch the open domain's status and DNS records through the selected Connection, even within those 60 seconds. Preserve the search query and keep surviving, visible rows selected. On **Domains**, keep **Refresh domains** for the full catalog.
+
+If a network failure interrupts a manual refresh, keep the last loaded records, search query, and selection visible. Show the refresh error and let the user retry with the same **Refresh domain** button.
+
+Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domain** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
 
 Place **Search DNS records** directly above the table. As the user types, show records in the open domain whose **Type**, **Name**, or **Content** contains the query. Trim surrounding whitespace, ignore letter case, and match the full field value even when the cell displays an ellipsis. Keep the query after edits and deletes, and update the results to reflect the change. Provide a clear button to show all records again. Start with an empty query when switching domains.
 
 Reloading the tab restores the open domain and its record search query with all checkboxes cleared. If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
 
-Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use green (`success`) for **Active** and amber (`warning`) for **Pending**. Use darker shades in Light and brighter shades in Dark. Use the default text color for other statuses.
+Keep the status and **Refresh domain** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use green (`success`) for **Active** and amber (`warning`) for **Pending**. Use darker shades in Light and brighter shades in Dark. Use the default text color for other statuses.
 
 In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, show **Copied** for two seconds in the current theme's green status color. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
 

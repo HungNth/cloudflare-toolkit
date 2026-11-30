@@ -143,26 +143,27 @@ function NameserverList({ zone, copiedNameserver, copying, copy }: {
   );
 }
 
-export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
+export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refreshError }: {
   zone: Zone;
   refresh: () => void;
   refreshing: boolean;
+  refreshDisabled?: boolean;
   refreshError?: string;
 }) {
   const { copiedNameserver, copying, copyError, copy } = useNameserverCopy();
 
   const refreshButton = (
-    <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>
-      {refreshing ? "Refreshing…" : refreshError ? "Retry" : "Refresh domains"}
+    <Button type="button" variant="outline" disabled={refreshing || refreshDisabled} onClick={refresh}>
+      {refreshing ? "Refreshing…" : "Refresh domain"}
     </Button>
   );
   if (!zone.status) {
-    return (refreshError || refreshing) ? (
+    return (
       <div className="grid justify-items-start gap-2">
         {refreshError && <ErrorMessage message={refreshError} />}
         {refreshButton}
       </div>
-    ) : null;
+    );
   }
 
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;

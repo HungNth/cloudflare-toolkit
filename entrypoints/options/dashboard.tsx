@@ -9,6 +9,7 @@ import { lockVault, removeConnection, storeConnection, accessConnection, type Co
 
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { dashboardHref, type DashboardRoute, type NavigateDashboard } from "./dashboard-navigation";
+import { createDnsRecordCache, type DnsRecordCache } from "./dns-record-cache";
 import {
   accountFilterOptions,
   type Domain,
@@ -27,15 +28,15 @@ import { Settings } from "./settings";
 const dashboardPages = [["domains", "Domains"], ["connections", "Connections"], ["settings", "Settings"]] as const;
 type DashboardPage = (typeof dashboardPages)[number][0];
 
-function useZones(sessionId: string, connections: Connection[]) {
+function useZones(sessionId: string, connections: Connection[], recordCache: DnsRecordCache) {
   const [results, setResults] = useState<Record<string, ZoneResult>>({});
   const [attempt, setAttempt] = useState(0);
-  const createdRevision = useRef(new Map<string, number>());
+  const zoneRevision = useRef(new Map<string, number>());
 
   useEffect(() => {
     let current = true;
     for (const { id } of connections) {
-      const revision = createdRevision.current.get(id);
+      const revision = zoneRevision.current.get(id);
       async function load() {
         let result: ZoneResult;
         try {
@@ -43,25 +44,48 @@ function useZones(sessionId: string, connections: Connection[]) {
         } catch (error) {
           result = { error: errorMessage(error), accessDenied: isCloudflareAccessDenied(error) };
         }
-        if (createdRevision.current.get(id) !== revision) return;
-        if (current) setResults((prior) => ({ ...prior, [id]: result }));
+        if (zoneRevision.current.get(id) !== revision) return;
+        if (!current) return;
+        if ("error" in result && result.accessDenied) recordCache.discardConnection(id);
+        else if ("zones" in result) recordCache.retainZonesForConnection(id, result.zones.map((zone) => zone.id));
+        setResults((prior) => ({ ...prior, [id]: result }));
       }
       void load();
     }
     return () => { current = false; };
-  }, [sessionId, connections, attempt]);
+  }, [sessionId, connections, attempt, recordCache]);
+
+  function updateConnectionResult(connectionId: string, updater: (current: ZoneResult | undefined) => ZoneResult | undefined) {
+    zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
+    setResults((prior) => {
+      const next = updater(prior[connectionId]);
+      return next && next !== prior[connectionId] ? { ...prior, [connectionId]: next } : prior;
+    });
+  }
 
   return {
     results,
     includeCreated(connectionId: string, zone: Zone) {
-      createdRevision.current.set(connectionId, (createdRevision.current.get(connectionId) ?? 0) + 1);
-      setResults((prior) => {
-        const current = prior[connectionId];
-        if (!current || !("zones" in current)) return prior;
+      updateConnectionResult(connectionId, (current) => {
+        if (!current || !("zones" in current)) return current;
+        return { zones: [...current.zones.filter(({ id }) => id !== zone.id), zone] };
+      });
+    },
+    updateZone(connectionId: string, zone: Zone) {
+      updateConnectionResult(connectionId, (current) => {
+        if (!current || !("zones" in current)) return current;
+        const exists = current.zones.some(({ id }) => id === zone.id);
         return {
-          ...prior,
-          [connectionId]: { zones: [...current.zones.filter(({ id }) => id !== zone.id), zone] },
+          zones: exists ? current.zones.map((item) => (item.id === zone.id ? zone : item)) : [...current.zones, zone],
         };
+      });
+    },
+    loseZoneAccess(connectionId: string, zoneId: string, failure: { message: string; tokenRevoked: boolean }) {
+      updateConnectionResult(connectionId, (current) => {
+        if (failure.tokenRevoked || !current || !("zones" in current)) {
+          return { error: failure.message, accessDenied: true };
+        }
+        return { zones: current.zones.filter(({ id }) => id !== zoneId) };
       });
     },
     reload({ keepResults = false } = {}) {
@@ -103,7 +127,19 @@ function useRecordsDestination(route: DashboardRoute, connections: Connection[],
         : undefined
     : undefined;
 
-  return { connection, zone: listed ?? previous, unavailable, error: failure?.error, refreshing: !result };
+  return {
+    connection,
+    zone: listed ?? previous,
+    unavailable,
+    error: failure?.error,
+    setRefreshedZone(connectionId: string, zone: Zone) {
+      setConfirmed((current) =>
+        current && current.connectionId === connectionId && current.zone.id === zone.id
+          ? { zone, connectionId }
+          : current,
+      );
+    },
+  };
 }
 
 export function Dashboard({ sessionId, connections, route, navigate, theme }: {
@@ -124,12 +160,19 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
   const sortTouched = useRef(false);
   const [openRevision, setOpenRevision] = useState(0);
   const navigationRevision = useRef(0);
-  const { results, reload, includeCreated } = useZones(sessionId, connections);
+  const [recordCache] = useState(createDnsRecordCache);
+  const { results, reload, includeCreated, updateZone, loseZoneAccess } = useZones(sessionId, connections, recordCache);
+
+  useEffect(() => () => recordCache.dispose(), [recordCache]);
+
+  useEffect(() => {
+    recordCache.retainConnections(connections.map(({ id }) => id));
+  }, [recordCache, connections]);
   const domains = groupDomains(connections, results);
   const visibleDomains = sortDomains(filterDomains(domains, filters), sort);
   const accounts = accountFilterOptions(domains);
   const emails = emailFilterOptions(domains);
-  const { connection, zone, unavailable, error: zoneError, refreshing } = useRecordsDestination(route, connections, results);
+  const { connection, zone, unavailable, error: zoneError, setRefreshedZone } = useRecordsDestination(route, connections, results);
   if (unavailable && (catalogNotice !== unavailable || choose !== undefined)) {
     setCatalogNotice(unavailable);
     setChoose(undefined);
@@ -196,10 +239,19 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
           {connection && zone && !unavailable ? (
             <Records key={`${zone.id}:${connection.id}:${openRevision}`} zone={zone}
               accountLabel={openDomain?.accountLabel ?? zone.account.name}
-              connection={connection} sessionId={sessionId}
+              connection={connection} sessionId={sessionId} recordCache={recordCache}
               search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
               back={() => navigatePage("domains")}
-              refreshing={refreshing} refreshError={zoneError} refresh={() => reload()} />
+              discoveryError={zoneError}
+              onZoneUpdated={(updatedZone) => {
+                updateZone(connection.id, updatedZone);
+                setRefreshedZone(connection.id, updatedZone);
+              }}
+              onAccessLost={(failure) => {
+                if (failure.tokenRevoked) recordCache.discardConnection(connection.id);
+                else recordCache.discardEntry(zone.id, connection.id);
+                loseZoneAccess(connection.id, zone.id, failure);
+              }} />
           ) : route.page === "records" && !unavailable ? (
             <section className="grid gap-5">
               <Button type="button" variant="link" className="justify-self-start px-0"

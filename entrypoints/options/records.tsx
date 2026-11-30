@@ -6,7 +6,11 @@ import {
   deleteRecord,
   deleteRecordsBatch,
   editableTypes,
+  getZone,
   importRecords,
+  isCloudflareTokenRejected,
+  isCloudflareWriteUnconfirmed,
+  isCloudflareZoneUnavailable,
   listRecords,
   patchRecordsBatch,
   saveRecord,
@@ -21,6 +25,7 @@ import { accessConnection, type Connection } from "@/lib/vault";
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { readRecordSearch, writeRecordSearch } from "./dashboard-navigation";
+import { type DnsRecordCache, type ReadToken } from "./dns-record-cache";
 import { DomainSetup } from "./domain-onboarding";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
@@ -101,20 +106,25 @@ function FullRecordValue({ text }: { text: string }) {
   );
 }
 
-export function Records({ zone, accountLabel, connection, sessionId, search, back, refresh, refreshing, refreshError }: {
+export function Records({ zone, accountLabel, connection, sessionId, recordCache, search, back, discoveryError, onZoneUpdated, onAccessLost }: {
   zone: Zone;
   accountLabel: string;
   connection: Connection;
   sessionId: string;
+  recordCache: DnsRecordCache;
   search: ReactNode;
   back: () => void;
-  refresh: () => void;
-  refreshing: boolean;
-  refreshError?: string;
+  discoveryError?: string;
+  onZoneUpdated: (zone: Zone) => void;
+  onAccessLost: (failure: { message: string; tokenRevoked: boolean }) => void;
 }) {
-  const [records, setRecords] = useState<DnsRecord[]>();
+  const [initialCached] = useState(() => recordCache.get(zone.id, connection.id));
+  const [records, setRecords] = useState<DnsRecord[] | undefined>(() => initialCached);
   const [readError, setReadError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCached);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState("");
+  const [suppressedDiscoveryError, setSuppressedDiscoveryError] = useState<string>();
   const [reloadRequired, setReloadRequired] = useState<"batch" | "import">();
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -125,28 +135,44 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
   const selectAllRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const editFocusTarget = useRef<HTMLInputElement | null>(null);
+  const mounted = useRef(true);
+  const latestReadId = useRef(0);
+  const localMutationVersion = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    setSuppressedDiscoveryError(undefined);
+  }, [discoveryError]);
 
   useEffect(() => { title.current?.focus(); }, []);
 
   useEffect(() => {
+    if (attempt === 0 && initialCached) return;
     let current = true;
+    const readId = ++latestReadId.current;
+    const startMutationVersion = localMutationVersion.current;
+    const readToken = recordCache.beginRead(zone.id, connection.id);
     setLoading(true);
     void listRecords(zone.id, accessConnection(sessionId, connection.id)).then(
       (result) => {
         if (!current) return;
-        setRecords(result);
-        setReloadRequired(undefined);
-        setReadError("");
+        commitReadResult(readId, startMutationVersion, readToken, result);
         setLoading(false);
       },
       (error) => {
         if (!current) return;
-        setReadError(errorMessage(error));
+        if (readId === latestReadId.current) {
+          setReadError(errorMessage(error));
+        }
         setLoading(false);
       },
     );
     return () => { current = false; };
-  }, [sessionId, connection.id, zone.id, attempt]);
+  }, [sessionId, connection.id, zone.id, attempt, recordCache, initialCached]);
 
   const term = query.trim().toLowerCase();
   const matchingRecords = (term ? records?.filter((record) => matchesRecordSearch(record, term)) : records) ?? [];
@@ -171,7 +197,60 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
     setDialog(undefined);
     setNotice("");
     setReadError("");
+    setRefreshError("");
     setAttempt((value) => value + 1);
+  }
+
+  function commitReadResult(readId: number, startMutationVersion: number, readToken: ReadToken, result: DnsRecord[]) {
+    recordCache.commitRead(readToken, result);
+    if (readId === latestReadId.current && localMutationVersion.current === startMutationVersion) {
+      setRecords(result);
+      setReloadRequired(undefined);
+      setReadError("");
+    }
+  }
+
+  async function refreshDomain() {
+    if (refreshing || (loading && !records)) return;
+    const readId = ++latestReadId.current;
+    const startMutationVersion = localMutationVersion.current;
+    const readToken = recordCache.beginRead(zone.id, connection.id);
+    const priorDiscoveryError = discoveryError;
+    setRefreshing(true);
+    setRefreshError("");
+    setNotice("");
+    const access = accessConnection(sessionId, connection.id);
+    try {
+      const updatedZone = await getZone(zone.id, access);
+      const freshRecords = await listRecords(zone.id, access);
+      if (!mounted.current) return;
+      onZoneUpdated(updatedZone);
+      commitReadResult(readId, startMutationVersion, readToken, freshRecords);
+      setSuppressedDiscoveryError(priorDiscoveryError);
+      setLoading(false);
+    } catch (error) {
+      if (!mounted.current) return;
+      if (isCloudflareZoneUnavailable(error)) {
+        onAccessLost({ message: errorMessage(error), tokenRevoked: isCloudflareTokenRejected(error) });
+        return;
+      }
+      if (readId === latestReadId.current) {
+        setRefreshError(errorMessage(error));
+      }
+    } finally {
+      if (mounted.current) setRefreshing(false);
+    }
+  }
+
+  function applyConfirmedUpdate(update: (prior: DnsRecord[]) => DnsRecord[]) {
+    localMutationVersion.current++;
+    recordCache.applyConfirmedWrite(zone.id, connection.id, update);
+    setRecords((prior) => (prior ? update(prior) : prior));
+  }
+
+  function markUnconfirmed(kind: "batch" | "import") {
+    recordCache.discardEntry(zone.id, connection.id);
+    setReloadRequired(kind);
   }
 
   function toggleAll(checked: boolean) {
@@ -198,11 +277,17 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       return;
     }
     const recordId = existing?.id;
-    const record = await saveRecord(zone.id, accessConnection(sessionId, connection.id), changes, recordId);
+    let record: DnsRecord;
+    try {
+      record = await saveRecord(zone.id, accessConnection(sessionId, connection.id), changes, recordId);
+    } catch (error) {
+      if (isCloudflareWriteUnconfirmed(error)) recordCache.discardEntry(zone.id, connection.id);
+      throw error;
+    }
     if (recordId && term && !matchesRecordSearch(record, term)) editFocusTarget.current = searchRef.current;
-    setRecords((prior) => recordId
-      ? prior?.map((existing) => existing.id === recordId ? record : existing)
-      : [...(prior ?? []), record]);
+    applyConfirmedUpdate((prior) => recordId
+      ? prior.map((item) => item.id === recordId ? record : item)
+      : [...prior, record]);
     setDialog(undefined);
   }
 
@@ -210,14 +295,17 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
     try {
       await deleteRecord(zone.id, accessConnection(sessionId, connection.id), recordId);
     } catch (error) {
+      if (isCloudflareWriteUnconfirmed(error)) recordCache.discardEntry(zone.id, connection.id);
       throw new Error(`${connection.email} · ${errorMessage(error)}`);
     }
-    setRecords((prior) => prior?.filter(({ id }) => id !== recordId));
+    applyConfirmedUpdate((prior) => prior.filter(({ id }) => id !== recordId));
     setDialog(undefined);
   }
 
   async function uploadZoneFile(file: File, proxied: boolean) {
     const { result, errors, messages } = await importRecords(zone.id, accessConnection(sessionId, connection.id), file, proxied);
+    localMutationVersion.current++;
+    recordCache.invalidateZone(zone.id, true);
     const counts: string[] = [];
     if (typeof result?.total_records_parsed === "number") counts.push(`Parsed ${recordCountLabel(result.total_records_parsed, "DNS record")}`);
     if (typeof result?.recs_added === "number") counts.push(`${counts.length ? "added" : "Added"} ${recordCountLabel(result.recs_added, "DNS record")}`);
@@ -250,7 +338,9 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
         </div>}>
         <Button type="button" disabled={!records} onClick={() => setDialog({ action: "add" })}>Add record</Button>
       </ZoneFileActions>
-      <DomainSetup zone={zone} refresh={refresh} refreshing={refreshing} refreshError={refreshError} />
+      <DomainSetup zone={zone} refresh={() => void refreshDomain()} refreshing={refreshing}
+        refreshDisabled={loading && !records}
+        refreshError={refreshError || (discoveryError !== suppressedDiscoveryError ? discoveryError : undefined)} />
       {(readError || reloadRequired) && (
         <div className="grid gap-2">
           <ErrorMessage message={readError
@@ -361,13 +451,13 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
           onComplete={(updated) => {
             if (updated.length > 0) {
               const byId = new Map(updated.map((record) => [record.id, record]));
-              setRecords((prior) => prior?.map((record) => byId.get(record.id) ?? record));
+              applyConfirmedUpdate((prior) => prior.map((record) => byId.get(record.id) ?? record));
             }
             setSelectedIds(new Set());
             setNotice(`Updated ${recordCountLabel(updated.length, "DNS record")}.`);
             setDialog(undefined);
           }}
-          onUnconfirmed={() => setReloadRequired("batch")}
+          onUnconfirmed={() => markUnconfirmed("batch")}
           onReload={reloadRecords} />
       )}
       {dialog?.action === "bulk-delete" && (
@@ -379,13 +469,15 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             selectedRecords.map(({ id }) => id),
           )}
           onComplete={(deletedIds) => {
-            const deleted = new Set(deletedIds);
-            setRecords((prior) => prior?.filter(({ id }) => !deleted.has(id)));
+            if (deletedIds.length > 0) {
+              const deleted = new Set(deletedIds);
+              applyConfirmedUpdate((prior) => prior.filter(({ id }) => !deleted.has(id)));
+            }
             setSelectedIds(new Set());
             setNotice(`Deleted ${recordCountLabel(deletedIds.length, "DNS record")}.`);
             setDialog(undefined);
           }}
-          onUnconfirmed={() => setReloadRequired("batch")}
+          onUnconfirmed={() => markUnconfirmed("batch")}
           onReload={reloadRecords} />
       )}
       {dialog?.action === "delete" && (
@@ -403,7 +495,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       )}
       {dialog?.action === "import" && (
         <ImportRecordsForm zone={zone} accountLabel={accountLabel} email={connection.email}
-          dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => setReloadRequired("import")}
+          dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => markUnconfirmed("import")}
           reloadRequired={reloadRequired === "import"} reload={reloadRecords} />
       )}
     </section>
