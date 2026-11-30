@@ -1,13 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { browser } from "wxt/browser";
 
-export const themePreferenceKey = "toolkitTheme";
-export const themeLabels = { system: "System", dark: "Dark", light: "Light" } as const;
-export type ThemePreference = keyof typeof themeLabels;
-
-export function isThemePreference(value: unknown): value is ThemePreference {
-  return typeof value === "string" && Object.hasOwn(themeLabels, value);
-}
+import { isThemePreference, themePreferenceKey, type ThemePreference } from "./preferences";
 
 export type Theme = {
   preference: ThemePreference;

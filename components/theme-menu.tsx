@@ -2,7 +2,8 @@ import { Menu } from "@base-ui/react/menu";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { isThemePreference, themeLabels, type Theme } from "@/lib/theme";
+import { isThemePreference, themeLabels } from "@/lib/preferences";
+import { type Theme } from "@/lib/theme";
 
 const themeIconPaths = {
   system: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm8 13v4m-4 0h8",

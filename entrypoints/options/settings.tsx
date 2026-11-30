@@ -1,7 +1,8 @@
 import { type RefObject, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { isThemePreference, themeLabels, type Theme } from "@/lib/theme";
+import { isThemePreference, themeLabels } from "@/lib/preferences";
+import { type Theme } from "@/lib/theme";
 import { exportBackup, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
 
 import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";

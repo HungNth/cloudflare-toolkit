@@ -1,7 +1,6 @@
 import { browser } from "wxt/browser";
 
-import { domainSortKey, isDomainSort, type DomainSort } from "./preferences";
-import { isThemePreference, themePreferenceKey, type ThemePreference } from "./theme";
+import { domainSortKey, isDomainSort, isThemePreference, themePreferenceKey, type DomainSort, type ThemePreference } from "./preferences";
 
 interface Credential {
   id: string;

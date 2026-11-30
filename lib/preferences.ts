@@ -1,5 +1,13 @@
 import { browser } from "wxt/browser";
 
+export const themePreferenceKey = "toolkitTheme";
+export const themeLabels = { system: "System", dark: "Dark", light: "Light" } as const;
+export type ThemePreference = keyof typeof themeLabels;
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return typeof value === "string" && Object.hasOwn(themeLabels, value);
+}
+
 export const domainSortKey = "toolkitDomainSort";
 export type DomainSort = "name" | "account" | "email";
 

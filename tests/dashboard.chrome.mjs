@@ -2201,8 +2201,12 @@ async function exerciseBackupExport(tab) {
   const beforeWrites = writes().length;
   mkdirSync(directory);
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: directory });
+  const previousSort = await eventually("domain sort preference", () => evaluate(tab.id,
+    `document.querySelector('select[name="sort"]')?.value`));
   await selectOption(tab, "sort", "email");
   await click(tab, "Settings");
+  const previousTheme = await eventually("theme preference", () => evaluate(tab.id,
+    `document.querySelector('select[name="theme"]')?.value`));
   await selectOption(tab, "theme", "dark");
   await click(tab, "Export backup");
   await fill(tab, "password", "incorrect vault password");
@@ -2249,9 +2253,9 @@ async function exerciseBackupExport(tab) {
   assert.notEqual(second.salt, envelope.salt);
   assert.notEqual(second.iv, envelope.iv);
   assert.equal(writes().length, beforeWrites);
-  await selectOption(tab, "theme", "system");
+  await selectOption(tab, "theme", previousTheme);
   await click(tab, "Domains");
-  await selectOption(tab, "sort", "name");
+  await selectOption(tab, "sort", previousSort);
   console.log("Toolkit backup export verifies the password, downloads encrypted connections and preferences, and makes no DNS changes");
   return path;
 }
