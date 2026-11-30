@@ -23,7 +23,7 @@ import {
 import { accessConnection, type Connection } from "@/lib/vault";
 
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "./controls";
 import { readRecordSearch, writeRecordSearch } from "./dashboard-navigation";
 import { type DnsRecordCache, type ReadToken } from "./dns-record-cache";
 import { DomainSetup } from "./domain-onboarding";
@@ -70,13 +70,13 @@ function RecordCell({ field, text, id }: { field: "name" | "content"; text: stri
       {clipped ? (
         <Popover.Root>
           <Popover.Trigger aria-label={`Inspect full ${field}`} aria-describedby={id}
-            className="block min-h-9 w-full cursor-pointer text-left hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            className="toolkit-hover block min-h-9 w-full cursor-pointer text-left hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             {line}
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Positioner align="start" sideOffset={4} className="z-40">
+            <Popover.Positioner align="start" sideOffset={4} className="z-40 data-closed:pointer-events-none">
               <Popover.Popup aria-label={`Full record ${field}`}
-                className="grid max-h-(--available-height) max-w-[min(32rem,var(--available-width))] gap-2 overflow-auto rounded-xl border border-border bg-card p-3 shadow-lg">
+                className="toolkit-overlay grid max-h-(--available-height) max-w-[min(32rem,var(--available-width))] gap-2 overflow-auto rounded-xl border border-border bg-card p-3 shadow-lg">
                 <FullRecordValue key={text} text={text} />
               </Popover.Popup>
             </Popover.Positioner>
@@ -98,7 +98,7 @@ function FullRecordValue({ text }: { text: string }) {
           await navigator.clipboard.writeText(text);
           setCopied(true);
         })}>Copy</Button>
-        <span role="status" className="text-sm text-muted-foreground">{copied && "Copied"}</span>
+        <span role="status" className="text-sm text-muted-foreground">{copied && <span className="toolkit-notice-enter">Copied</span>}</span>
       </div>
       {error && <ErrorMessage message={error} />}
       <pre className="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{text}</pre>
@@ -183,6 +183,10 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
   const eligibleRecords = selectedRecords.filter(proxyEligible);
   const allSelected = matchingRecords.length > 0 && selectedRecords.length === matchingRecords.length;
   const partiallySelected = selectedRecords.length > 0 && !allSelected;
+  const bulkEditDialog = useDialogState(dialog?.action === "bulk-edit" ? { selectedCount: selectedRecords.length, eligible: eligibleRecords } : undefined);
+  const bulkDeleteDialog = useDialogState(dialog?.action === "bulk-delete" ? { selectedCount: selectedRecords.length, ids: selectedRecords.map(({ id }) => id) } : undefined);
+  const deleteDialog = useDialogState(dialog?.action === "delete" ? dialog.record : undefined);
+  const recordDialog = useDialogState(dialog && (dialog.action === "add" || dialog.action === "edit") ? dialog : undefined);
 
   useLayoutEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = partiallySelected;
@@ -350,7 +354,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
             onClick={reloadRecords}>{reloadRequired || !readError ? "Reload DNS records" : "Retry"}</Button>
         </div>
       )}
-      {notice && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm whitespace-pre-line wrap-anywhere">{notice}</p>}
+      {notice && <p key={notice} role="status" className="toolkit-notice-enter rounded-xl border border-border bg-muted px-4 py-3 text-sm whitespace-pre-line wrap-anywhere">{notice}</p>}
       {!readError && !records && <p role="status" className="text-sm text-muted-foreground">Loading DNS records…</p>}
       {records && selectedRecords.length > 0 && (
         <BulkActionBar selectedCount={selectedRecords.length} eligibleCount={eligibleRecords.length}
@@ -444,60 +448,59 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
           {records.length > 0 && !matchingRecords.length && "No matching DNS records"}
         </p>
       )}
-      {dialog?.action === "bulk-edit" && (
-        <BulkProxyDialog zone={zone} accountLabel={accountLabel} email={connection.email} selectedCount={selectedRecords.length}
-          eligible={eligibleRecords} dismiss={() => setDialog(undefined)}
-          onApply={(patches) => patchRecordsBatch(zone.id, accessConnection(sessionId, connection.id), patches)}
-          onComplete={(updated) => {
-            if (updated.length > 0) {
-              const byId = new Map(updated.map((record) => [record.id, record]));
-              applyConfirmedUpdate((prior) => prior.map((record) => byId.get(record.id) ?? record));
-            }
-            setSelectedIds(new Set());
-            setNotice(`Updated ${recordCountLabel(updated.length, "DNS record")}.`);
-            setDialog(undefined);
-          }}
-          onUnconfirmed={() => markUnconfirmed("batch")}
-          onReload={reloadRecords} />
-      )}
-      {dialog?.action === "bulk-delete" && (
-        <BulkDeleteDialog zone={zone} accountLabel={accountLabel} email={connection.email} selectedCount={selectedRecords.length}
-          dismiss={() => setDialog(undefined)}
-          onConfirm={() => deleteRecordsBatch(
-            zone.id,
-            accessConnection(sessionId, connection.id),
-            selectedRecords.map(({ id }) => id),
-          )}
-          onComplete={(deletedIds) => {
-            if (deletedIds.length > 0) {
-              const deleted = new Set(deletedIds);
-              applyConfirmedUpdate((prior) => prior.filter(({ id }) => !deleted.has(id)));
-            }
-            setSelectedIds(new Set());
-            setNotice(`Deleted ${recordCountLabel(deletedIds.length, "DNS record")}.`);
-            setDialog(undefined);
-          }}
-          onUnconfirmed={() => markUnconfirmed("batch")}
-          onReload={reloadRecords} />
-      )}
-      {dialog?.action === "delete" && (
-        <Confirm title="Delete DNS record?" description={`Delete ${dialog.record.type} ${dialog.record.name} in ${zone.name} (${accountLabel}) using ${connection.email}? Current value is ${dialog.record.content ?? "–"}.`}
-          actionLabel="Delete record" dismiss={() => setDialog(undefined)} confirm={() => remove(dialog.record.id)} />
-      )}
-      {dialog && (dialog.action === "add" || dialog.action === "edit") && (
-        <RecordForm zone={zone} accountLabel={accountLabel} email={connection.email} record={dialog.action === "edit" ? dialog.record : undefined}
-          finalFocus={dialog.action === "edit" ? () => {
-            const target = editFocusTarget.current;
-            editFocusTarget.current = null;
-            return target ?? true;
-          } : undefined}
-          dismiss={() => setDialog(undefined)} save={save} />
-      )}
-      {dialog?.action === "import" && (
-        <ImportRecordsForm zone={zone} accountLabel={accountLabel} email={connection.email}
-          dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => markUnconfirmed("import")}
-          reloadRequired={reloadRequired === "import"} reload={reloadRecords} />
-      )}
+      <BulkProxyDialog open={bulkEditDialog.open} zone={zone} accountLabel={accountLabel} email={connection.email}
+        selectedCount={bulkEditDialog.value?.selectedCount ?? 0}
+        eligible={bulkEditDialog.value?.eligible ?? []}
+        dismiss={() => setDialog(undefined)} onOpenChangeComplete={bulkEditDialog.onOpenChangeComplete}
+        onApply={(patches) => patchRecordsBatch(zone.id, accessConnection(sessionId, connection.id), patches)}
+        onComplete={(updated) => {
+          if (updated.length > 0) {
+            const byId = new Map(updated.map((record) => [record.id, record]));
+            applyConfirmedUpdate((prior) => prior.map((record) => byId.get(record.id) ?? record));
+          }
+          setSelectedIds(new Set());
+          setNotice(`Updated ${recordCountLabel(updated.length, "DNS record")}.`);
+          setDialog(undefined);
+        }}
+        onUnconfirmed={() => markUnconfirmed("batch")}
+        onReload={reloadRecords} />
+      <BulkDeleteDialog open={bulkDeleteDialog.open} zone={zone} accountLabel={accountLabel} email={connection.email}
+        selectedCount={bulkDeleteDialog.value?.selectedCount ?? 0}
+        dismiss={() => setDialog(undefined)} onOpenChangeComplete={bulkDeleteDialog.onOpenChangeComplete}
+        onConfirm={() => deleteRecordsBatch(
+          zone.id,
+          accessConnection(sessionId, connection.id),
+          bulkDeleteDialog.value?.ids ?? [],
+        )}
+        onComplete={(deletedIds) => {
+          if (deletedIds.length > 0) {
+            const deleted = new Set(deletedIds);
+            applyConfirmedUpdate((prior) => prior.filter(({ id }) => !deleted.has(id)));
+          }
+          setSelectedIds(new Set());
+          setNotice(`Deleted ${recordCountLabel(deletedIds.length, "DNS record")}.`);
+          setDialog(undefined);
+        }}
+        onUnconfirmed={() => markUnconfirmed("batch")}
+        onReload={reloadRecords} />
+      <Confirm open={deleteDialog.open} title="Delete DNS record?"
+        description={deleteDialog.value
+          ? `Delete ${deleteDialog.value.type} ${deleteDialog.value.name} in ${zone.name} (${accountLabel}) using ${connection.email}? Current value is ${deleteDialog.value.content ?? "–"}.`
+          : ""}
+        actionLabel="Delete record" dismiss={() => setDialog(undefined)}
+        onOpenChangeComplete={deleteDialog.onOpenChangeComplete}
+        confirm={() => deleteDialog.value ? remove(deleteDialog.value.id) : Promise.resolve()} />
+      <RecordForm open={recordDialog.open} zone={zone} accountLabel={accountLabel} email={connection.email}
+        record={recordDialog.value?.action === "edit" ? recordDialog.value.record : undefined}
+        finalFocus={recordDialog.value?.action === "edit" ? () => {
+          const target = editFocusTarget.current;
+          editFocusTarget.current = null;
+          return target ?? true;
+        } : undefined}
+        dismiss={() => setDialog(undefined)} onOpenChangeComplete={recordDialog.onOpenChangeComplete} save={save} />
+      <ImportRecordsForm open={dialog?.action === "import"} zone={zone} accountLabel={accountLabel} email={connection.email}
+        dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => markUnconfirmed("import")}
+        reloadRequired={reloadRequired === "import"} reload={reloadRecords} />
     </section>
   );
 }
@@ -517,14 +520,31 @@ const valueLabel: Record<EditableType, string> = {
   TXT: "Text",
 };
 
-function RecordForm({ zone, accountLabel, email, record, dismiss, save, finalFocus }: {
+function RecordForm({ open, zone, accountLabel, email, record, dismiss, onOpenChangeComplete, save, finalFocus }: {
+  open: boolean;
   zone: Zone;
   accountLabel: string;
   email: string;
   record?: EditableRecord;
   dismiss: () => void;
+  onOpenChangeComplete?: (open: boolean) => void;
   save: (fields: RecordFields, record?: EditableRecord) => Promise<void>;
   finalFocus?: ComponentProps<typeof Modal>["finalFocus"];
+}) {
+  return (
+    <Modal open={open} title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${accountLabel} · ${email}`}
+      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete} disablePointerDismissal finalFocus={finalFocus}>
+      <RecordFormBody zone={zone} email={email} record={record} dismiss={dismiss} save={save} />
+    </Modal>
+  );
+}
+
+function RecordFormBody({ zone, email, record, dismiss, save }: {
+  zone: Zone;
+  email: string;
+  record?: EditableRecord;
+  dismiss: () => void;
+  save: (fields: RecordFields, record?: EditableRecord) => Promise<void>;
 }) {
   const [type, setType] = useState<EditableType>(record?.type ?? "A");
   const [proxied, setProxied] = useState(record?.proxied ?? false);
@@ -532,50 +552,47 @@ function RecordForm({ zone, accountLabel, email, record, dismiss, save, finalFoc
   const canProxy = supportsProxy(type) && record?.proxiable !== false;
 
   return (
-    <Modal title={record ? "Edit DNS record" : "Add DNS record"} description={`${zone.name} · ${accountLabel} · ${email}`}
-      dismiss={dismiss} busy={busy} disablePointerDismissal finalFocus={finalFocus}>
-      <form className="grid gap-4" onSubmit={(event) => {
-        const data = formData(event);
-        void run(async () => {
-          const name = String(data.get("name")).trim();
-          const content = String(data.get("content"));
-          const fields: RecordFields = {
-            type,
-            name: name === "@" ? zone.name : name,
-            content: type === "TXT" && content ? formatTxt(content) : content.trim(),
-            ttl: canProxy && proxied ? 1 : Number(data.get("ttl")),
-          };
-          if (!fields.name || !fields.content) throw new Error("Enter a name and value.");
-          if (fields.ttl !== 1 && (fields.ttl < 30 || fields.ttl > 86400)) {
-            throw new Error("Enter 1 for Auto TTL or a value from 30 to 86400 seconds. The minimum depends on the zone plan.");
-          }
-          if (type === "MX") fields.priority = Number(data.get("priority"));
-          if (canProxy) fields.proxied = proxied;
-          await save(fields, record);
-        });
-      }}>
-        {record ? <p className="text-sm font-medium">Type · {type}</p> : (
-          <SelectField label="Type" value={type} onChange={(event) => {
-            const chosen = editableTypes.find((value) => value === event.target.value);
-            if (chosen) setType(chosen);
-          }}>
-            {editableTypes.map((value) => <option key={value}>{value}</option>)}
-          </SelectField>
-        )}
-        <Field label="Name" name="name" required maxLength={255} placeholder={zone.name} defaultValue={record?.name} />
-        <p className="text-sm text-muted-foreground">Enter the full hostname or @ for the domain itself.</p>
-        <Field key={type} label={valueLabel[type]} name="content" required defaultValue={record?.content} />
-        {type === "MX" && <Field label="Priority" name="priority" type="number" required min={0} max={65535} defaultValue={record?.priority} />}
-        {canProxy && <ProxySwitch checked={proxied} onCheckedChange={setProxied} disabled={busy} />}
-        {canProxy && proxied
-          ? <p className="text-sm text-muted-foreground">TTL is Auto while this record is proxied.</p>
-          : <Field label="TTL (seconds, 1 for Auto)" name="ttl" type="number" required min={1} max={86400} defaultValue={record?.ttl ?? 1} />}
-        {error && <ErrorMessage message={`${email} · ${error}`} />}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save record"}</Button>
-        </div>
-      </form>
-    </Modal>
+    <form className="grid gap-4" onSubmit={(event) => {
+      const data = formData(event);
+      void run(async () => {
+        const name = String(data.get("name")).trim();
+        const content = String(data.get("content"));
+        const fields: RecordFields = {
+          type,
+          name: name === "@" ? zone.name : name,
+          content: type === "TXT" && content ? formatTxt(content) : content.trim(),
+          ttl: canProxy && proxied ? 1 : Number(data.get("ttl")),
+        };
+        if (!fields.name || !fields.content) throw new Error("Enter a name and value.");
+        if (fields.ttl !== 1 && (fields.ttl < 30 || fields.ttl > 86400)) {
+          throw new Error("Enter 1 for Auto TTL or a value from 30 to 86400 seconds. The minimum depends on the zone plan.");
+        }
+        if (type === "MX") fields.priority = Number(data.get("priority"));
+        if (canProxy) fields.proxied = proxied;
+        await save(fields, record);
+      });
+    }}>
+      {record ? <p className="text-sm font-medium">Type · {type}</p> : (
+        <SelectField label="Type" value={type} onChange={(event) => {
+          const chosen = editableTypes.find((value) => value === event.target.value);
+          if (chosen) setType(chosen);
+        }}>
+          {editableTypes.map((value) => <option key={value}>{value}</option>)}
+        </SelectField>
+      )}
+      <Field label="Name" name="name" required maxLength={255} placeholder={zone.name} defaultValue={record?.name} />
+      <p className="text-sm text-muted-foreground">Enter the full hostname or @ for the domain itself.</p>
+      <Field key={type} label={valueLabel[type]} name="content" required defaultValue={record?.content} />
+      {type === "MX" && <Field label="Priority" name="priority" type="number" required min={0} max={65535} defaultValue={record?.priority} />}
+      {canProxy && <ProxySwitch checked={proxied} onCheckedChange={setProxied} disabled={busy} />}
+      {canProxy && proxied
+        ? <p className="text-sm text-muted-foreground">TTL is Auto while this record is proxied.</p>
+        : <Field label="TTL (seconds, 1 for Auto)" name="ttl" type="number" required min={1} max={86400} defaultValue={record?.ttl ?? 1} />}
+      {error && <ErrorMessage message={`${email} · ${error}`} />}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save record"}</Button>
+      </div>
+    </form>
   );
 }

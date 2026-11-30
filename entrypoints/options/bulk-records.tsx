@@ -1,5 +1,5 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { DnsBatchUnconfirmed, supportsProxy, type DnsBatchPatch, type DnsRecord, type Zone } from "@/lib/cloudflare";
@@ -70,9 +70,30 @@ function useBatchAction(onUnconfirmed: () => void) {
   return { busy, error, unconfirmed, submit };
 }
 
-export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, eligible, dismiss, onApply, onComplete, onUnconfirmed, onReload }: {
+export function BulkProxyDialog({ open, zone, accountLabel, email, selectedCount, eligible, dismiss, onOpenChangeComplete, onApply, onComplete, onUnconfirmed, onReload }: {
+  open: boolean;
   zone: Zone;
   accountLabel: string;
+  email: string;
+  selectedCount: number;
+  eligible: DnsRecord[];
+  dismiss: () => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  onApply: (patches: DnsBatchPatch[]) => Promise<DnsRecord[]>;
+  onComplete: (updated: DnsRecord[]) => void;
+  onUnconfirmed: () => void;
+  onReload: () => void;
+}) {
+  return (
+    <Modal open={open} title="Edit Proxy status" description={`${zone.name} · ${accountLabel} · ${email}`}
+      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete} disablePointerDismissal>
+      <BulkProxyBody email={email} selectedCount={selectedCount} eligible={eligible} dismiss={dismiss}
+        onApply={onApply} onComplete={onComplete} onUnconfirmed={onUnconfirmed} onReload={onReload} />
+    </Modal>
+  );
+}
+
+function BulkProxyBody({ email, selectedCount, eligible, dismiss, onApply, onComplete, onUnconfirmed, onReload }: {
   email: string;
   selectedCount: number;
   eligible: DnsRecord[];
@@ -88,57 +109,77 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
   const ineligibleCount = selectedCount - eligible.length;
 
   return (
-    <Modal title="Edit Proxy status" description={`${zone.name} · ${accountLabel} · ${email}`}
-      dismiss={dismiss} busy={busy} disablePointerDismissal>
-      <form className="grid gap-4" onSubmit={(event) => {
-        event.preventDefault();
-        if (proxied === undefined || busy || unconfirmed) return;
-        const patches = buildProxyPatches(eligible, proxied);
-        if (patches.length === 0) {
-          onComplete([]);
-          return;
-        }
-        submit(async () => onComplete(await onApply(patches)));
-      }}>
-        <p className="text-sm text-muted-foreground">
-          Applies to {recordCountLabel(eligible.length)} eligible for proxying.
-          {ineligibleCount > 0 && ` ${recordCountLabel(ineligibleCount)} selected ${ineligibleCount === 1 ? "record cannot" : "records cannot"} be proxied and will stay unchanged.`}
-        </p>
-        {initial === undefined ? (
-          <fieldset disabled={busy || unconfirmed} className="min-w-0 text-sm">
-            <legend className="mb-2 font-medium">Proxy status: Mixed</legend>
-            <div className="flex flex-wrap gap-2">
-              {[true, false].map((option) => (
-                <label key={String(option)}
-                  className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-card px-2.5 hover:bg-accent has-checked:bg-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
-                  <input type="radio" name="proxyStatus" checked={proxied === option}
-                    onChange={() => setProxied(option)} className="size-4 shrink-0 accent-primary-pressed" />
-                  <ProxyStatus proxied={option} />
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : <ProxySwitch checked={proxied === true} onCheckedChange={setProxied} disabled={busy || unconfirmed} />}
-        {proxied && (
-          <p className="text-sm text-muted-foreground">Records switched to Proxied will use Auto TTL.</p>
-        )}
-        {error && <ErrorMessage message={`${email} · ${error}`} />}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-          {unconfirmed
-            ? <Button type="button" onClick={onReload}>Reload DNS records</Button>
-            : <Button type="submit" disabled={busy || proxied === undefined}>{busy ? "Saving…" : "Save changes"}</Button>}
-        </div>
-      </form>
-    </Modal>
+    <form className="grid gap-4" onSubmit={(event) => {
+      event.preventDefault();
+      if (proxied === undefined || busy || unconfirmed) return;
+      const patches = buildProxyPatches(eligible, proxied);
+      if (patches.length === 0) {
+        onComplete([]);
+        return;
+      }
+      submit(async () => onComplete(await onApply(patches)));
+    }}>
+      <p className="text-sm text-muted-foreground">
+        Applies to {recordCountLabel(eligible.length)} eligible for proxying.
+        {ineligibleCount > 0 && ` ${recordCountLabel(ineligibleCount)} selected ${ineligibleCount === 1 ? "record cannot" : "records cannot"} be proxied and will stay unchanged.`}
+      </p>
+      {initial === undefined ? (
+        <fieldset disabled={busy || unconfirmed} className="min-w-0 text-sm">
+          <legend className="mb-2 font-medium">Proxy status: Mixed</legend>
+          <div className="flex flex-wrap gap-2">
+            {[true, false].map((option) => (
+              <label key={String(option)}
+                className="toolkit-hover inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-card px-2.5 hover:bg-accent has-checked:bg-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                <input type="radio" name="proxyStatus" checked={proxied === option}
+                  onChange={() => setProxied(option)} className="size-4 shrink-0 accent-primary-pressed" />
+                <ProxyStatus proxied={option} />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : <ProxySwitch checked={proxied === true} onCheckedChange={setProxied} disabled={busy || unconfirmed} />}
+      {proxied && (
+        <p className="text-sm text-muted-foreground">Records switched to Proxied will use Auto TTL.</p>
+      )}
+      {error && <ErrorMessage message={`${email} · ${error}`} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+        {unconfirmed
+          ? <Button type="button" onClick={onReload}>Reload DNS records</Button>
+          : <Button type="submit" disabled={busy || proxied === undefined}>{busy ? "Saving…" : "Save changes"}</Button>}
+      </div>
+    </form>
   );
 }
 
-export function BulkDeleteDialog({ zone, accountLabel, email, selectedCount, dismiss, onConfirm, onComplete, onUnconfirmed, onReload }: {
+export function BulkDeleteDialog({ open, zone, accountLabel, email, selectedCount, dismiss, onOpenChangeComplete, onConfirm, onComplete, onUnconfirmed, onReload }: {
+  open: boolean;
   zone: Zone;
   accountLabel: string;
   email: string;
   selectedCount: number;
+  dismiss: () => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  onConfirm: () => Promise<string[]>;
+  onComplete: (deletedIds: string[]) => void;
+  onUnconfirmed: () => void;
+  onReload: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <AlertModal open={open} title={`Delete ${recordCountLabel(selectedCount)}?`}
+      description={`Delete ${recordCountLabel(selectedCount, "DNS record")} in ${zone.name} (${accountLabel}) using ${email}? This cannot be undone.`}
+      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete} initialFocus={cancel}>
+      <BulkDeleteBody email={email} selectedCount={selectedCount} cancel={cancel} dismiss={dismiss}
+        onConfirm={onConfirm} onComplete={onComplete} onUnconfirmed={onUnconfirmed} onReload={onReload} />
+    </AlertModal>
+  );
+}
+
+function BulkDeleteBody({ email, selectedCount, cancel, dismiss, onConfirm, onComplete, onUnconfirmed, onReload }: {
+  email: string;
+  selectedCount: number;
+  cancel: RefObject<HTMLButtonElement | null>;
   dismiss: () => void;
   onConfirm: () => Promise<string[]>;
   onComplete: (deletedIds: string[]) => void;
@@ -147,33 +188,28 @@ export function BulkDeleteDialog({ zone, accountLabel, email, selectedCount, dis
 }) {
   const [confirmation, setConfirmation] = useState("");
   const { busy, error, unconfirmed, submit } = useBatchAction(onUnconfirmed);
-  const cancel = useRef<HTMLButtonElement>(null);
 
   return (
-    <AlertModal title={`Delete ${recordCountLabel(selectedCount)}?`}
-      description={`Delete ${recordCountLabel(selectedCount, "DNS record")} in ${zone.name} (${accountLabel}) using ${email}? This cannot be undone.`}
-      dismiss={dismiss} busy={busy} initialFocus={cancel}>
-      <form className="grid gap-4" onSubmit={(event) => {
-        event.preventDefault();
-        if (confirmation !== "DELETE" || busy || unconfirmed) return;
-        submit(async () => onComplete(await onConfirm()));
-      }}>
-        <Field label="Type DELETE to confirm" name="confirmation" value={confirmation} autoComplete="off"
-          disabled={busy || unconfirmed} onChange={(event) => setConfirmation(event.currentTarget.value)} />
-        {error && <ErrorMessage message={`${email} · ${error}`} />}
-        <div className="flex flex-wrap justify-end gap-2">
-          <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>
-            Cancel
-          </AlertDialog.Close>
-          {unconfirmed
-            ? <Button type="button" onClick={onReload}>Reload DNS records</Button>
-            : (
-              <Button type="submit" variant="destructive" disabled={busy || confirmation !== "DELETE"}>
-                {busy ? "Deleting…" : `Delete ${recordCountLabel(selectedCount)}`}
-              </Button>
-            )}
-        </div>
-      </form>
-    </AlertModal>
+    <form className="grid gap-4" onSubmit={(event) => {
+      event.preventDefault();
+      if (confirmation !== "DELETE" || busy || unconfirmed) return;
+      submit(async () => onComplete(await onConfirm()));
+    }}>
+      <Field label="Type DELETE to confirm" name="confirmation" value={confirmation} autoComplete="off"
+        disabled={busy || unconfirmed} onChange={(event) => setConfirmation(event.currentTarget.value)} />
+      {error && <ErrorMessage message={`${email} · ${error}`} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <AlertDialog.Close render={<Button ref={cancel} type="button" variant="outline" disabled={busy} />}>
+          Cancel
+        </AlertDialog.Close>
+        {unconfirmed
+          ? <Button type="button" onClick={onReload}>Reload DNS records</Button>
+          : (
+            <Button type="submit" variant="destructive" disabled={busy || confirmation !== "DELETE"}>
+              {busy ? "Deleting…" : `Delete ${recordCountLabel(selectedCount)}`}
+            </Button>
+          )}
+      </div>
+    </form>
   );
 }
