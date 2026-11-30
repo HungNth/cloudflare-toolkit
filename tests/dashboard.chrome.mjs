@@ -140,6 +140,7 @@ const secondEmail = "second@example.test";
 const password = "toolkit test vault password";
 const denied = new Set();
 let delayOverlap = false;
+let navigationZoneResponse;
 let batchFailure = null;
 let exportFailure = false;
 const zoneFile = Buffer.from([
@@ -229,6 +230,7 @@ async function cloudflare(request) {
       onboardedZones.push(zone);
       zoneRecords.set(zone.id, []);
       if (body.name === "uncertain.test") return { networkError: true };
+      if (body.name === "navigation.test") await navigationZoneResponse;
       return { result: zone };
     }
     const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
@@ -342,7 +344,7 @@ async function openDashboard(url) {
 }
 
 function buttons(label, scope) {
-  return `Array.from(document.querySelectorAll(${JSON.stringify(scope ? scope + " button" : "button")})).filter(button =>
+  return `Array.from(document.querySelectorAll(${JSON.stringify(scope ? scope + " button" : "button, nav a[href]")})).filter(button =>
     !button.disabled && (button.getAttribute("aria-label") ?? button.textContent.trim()) === ${JSON.stringify(label)})`;
 }
 
@@ -1387,6 +1389,20 @@ async function exerciseDomainCreation(tab, url) {
   await see(tab, "uncertain.test", "table");
   assert.equal(requests.filter(({ method, body }) => method === "POST" && body?.name === "uncertain.test").length, 1);
 
+  await click(tab, "Connections");
+  await see(tab, "Connections", "h1");
+  await click(tab, "Domains");
+  const pending = Promise.withResolvers();
+  navigationZoneResponse = pending.promise;
+  await submit("navigation.test");
+  await eventually("navigation test zone submitted", () => writes().some(({ body }) => body?.name === "navigation.test"));
+  await evaluate(tab.id, "history.back()");
+  await see(tab, "Connections", "h1");
+  pending.resolve();
+  await see(tab, "3 domains", "li");
+  await click(tab, "Domains");
+  await see(tab, "navigation.test", "table");
+
   await submit("example.co.uk");
   await see(tab, "example.co.uk", "main");
   await eventually("focus on new domain heading", () => evaluate(tab.id, 'document.activeElement === document.querySelector("h1")'));
@@ -1520,6 +1536,62 @@ async function exerciseFirstDomain(tab) {
   console.log("Empty account requires verified Account ID, and a failed list stays unavailable");
 }
 
+async function exerciseDashboardNavigation(url) {
+  const connections = await openDashboard(url);
+  const domains = await openDashboard(url);
+  for (const tab of [connections, domains]) await see(tab, "Domains", "h1");
+  await click(connections, "Connections");
+  await see(connections, "Connections", "h1");
+  const destination = await evaluate(connections.id, "location.href");
+  assert.notEqual(destination, url, "Connections has its own URL");
+
+  await click(connections, "Add connection");
+  const draftEmail = "navigation-draft@example.test";
+  const draftToken = "navigation-draft-token";
+  await fill(connections, "email", draftEmail);
+  await fill(connections, "token", draftToken);
+  const draftUrl = await evaluate(connections.id, "decodeURIComponent(location.href)");
+  for (const sensitive of [firstToken, firstEmail, password, draftEmail, draftToken]) {
+    assert(!draftUrl.includes(sensitive));
+  }
+
+  for (const [tab, heading] of [[connections, "Connections"], [domains, "Domains"]]) {
+    const loadedAt = await evaluate(tab.id, "performance.timeOrigin");
+    await send("Page.reload", {}, tab.id);
+    await eventually(`${heading} tab reloaded`, () => evaluate(tab.id, `performance.timeOrigin !== ${loadedAt}`));
+    await see(tab, heading, "h1");
+  }
+  assert.equal(await evaluate(connections.id, 'document.querySelector("[role=dialog]")'), null);
+  await evaluate(connections.id, "history.back()");
+  await see(connections, "Domains", "h1");
+  await evaluate(connections.id, "history.forward()");
+  await see(connections, "Connections", "h1");
+  assert.equal(await evaluate(domains.id, "location.href"), url);
+
+  const fresh = await openDashboard(url);
+  await see(fresh, "Domains", "h1");
+  await send("Target.closeTarget", { targetId: fresh.targetId });
+  await click(connections, "Domains");
+  await click(connections, "Connections");
+  await click(domains, "Lock vault");
+  for (const tab of [connections, domains]) {
+    await see(tab, "Unlock your vault", "h1");
+    assert.equal(await evaluate(tab.id, "location.href"), url);
+  }
+  await fill(domains, "password", password);
+  await click(domains, "Unlock vault");
+  for (const tab of [connections, domains]) await see(tab, "Domains", "h1");
+  await evaluate(connections.id, "history.go(-2)");
+  await eventually("discarded Connections history", async () => {
+    const history = await send("Page.getNavigationHistory", {}, connections.id);
+    return history.currentIndex === history.entries.length - 3;
+  });
+  await see(connections, "Domains", "h1");
+  assert.equal(await evaluate(connections.id, "location.href"), url);
+  for (const tab of [connections, domains]) await send("Target.closeTarget", { targetId: tab.targetId });
+  console.log("dashboard navigation: independent reload, Back and Forward, base URL and cross-tab lock");
+}
+
 async function exerciseDashboard(output, url) {
   let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
@@ -1530,6 +1602,7 @@ async function exerciseDashboard(output, url) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
+  await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
   await see(first, "Loading domains");
