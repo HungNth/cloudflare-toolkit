@@ -431,17 +431,23 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 **Chrome Extension**
 
 - Use the unmodified Cloudflare cloud mark (`49:22`, `#FF5E1F` and `#FF9911`) for extension branding: static square transparent-background PNG icons (`16`, `32`, `48`, and `128px`) with light horizontal padding (~6%) for Chrome, the SVG mark as the options page tab favicon, a decorative 16px-tall logo inline before `Cloudflare Toolkit` in the popup header, and a decorative 20px-tall logo beside the static `Cloudflare Toolkit` label in the shared options page header across vault screens and the Toolkit dashboard.
-- Use the light Cloudflare Docs treatment for the popup. Set the heading on a white canvas with system UI typography and separate it from the warm utility surface with a thin warm border.
+- Use the Cloudflare Docs treatment for the popup. Place the heading on the current theme's canvas with system UI typography and separate it from the utility surface with a thin border.
 - Use an 8px radius and a 44px minimum height for the primary action. Pair Cloudflare orange with dark ink for default and hover states. Use white text on the darker pressed orange so the label stays legible.
 - Use a 1px dark border to define the primary action on the warm surface. Give it a dark keyboard focus outline with a visible gap from the control.
 
-The popup action **Open Cloudflare Toolkit** opens the options page. Use the light Docs styling and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
+The popup action **Open Cloudflare Toolkit** opens the options page. Use the same theme and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
 
-Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, and **DNS Records**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, **Settings**, and **DNS Records**. Order the navigation **Domains**, **Connections**, **Settings**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+
+Place a theme icon button at the right of the popup and options headers, including on Vault setup and unlock screens. Its dropdown marks the selected **System**, **Dark**, or **Light** option with a checkmark. Offer the same choice on **Settings**. Remember one preference per Chrome profile and update open Toolkit views immediately. **System** is the default and follows changes to the system appearance while the extension is open.
+
+On **Settings**, offer import and export for an encrypted **Toolkit backup**. Export asks for the current Vault password even during an unlocked session. To import into an existing Vault, ask for the backup password, show how many saved Connections the import will replace and how many it will restore, then request the destination Vault password to confirm. On the Vault setup screen, offer **Restore from backup** using the backup password. An unreadable file, incorrect password, or cancellation leaves existing data intact.
+
+Before confirming a restore, tell the user that all open dashboard tabs will return to **Domains** and lose their unsaved edits and row selections. After a successful restore, start a new unlocked Vault session and show the domains accessible through the restored Connections in every dashboard tab. If the restore fails or the user cancels, preserve the current session and the work in the other tabs.
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts.
 
-Keep the current dashboard page in each tab's URL. Reloading **Connections** opens Connections again. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
+Keep the current dashboard page in each tab's URL. Reloading **Connections** or **Settings** reopens that page. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
 
 If the connection was removed or the zone is confirmed unavailable through it, return to **Domains** and explain why. Let the user choose another connection. On a temporary network failure, keep the current destination and offer **Retry**.
 
