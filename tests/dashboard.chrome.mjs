@@ -1580,11 +1580,24 @@ async function exerciseDomainCreation(tab, url) {
   const setup = '[aria-label="Domain setup"]';
   await see(tab, "Pending", setup);
   const disclosure = `${setup} button[aria-expanded]`;
-  async function expectSetup(expanded) {
+  async function expectSetup(expanded, status, hovered = false) {
     assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)})?.getAttribute("aria-expanded")`), String(expanded));
     assert.equal(await evaluate(tab.id, `Boolean(document.querySelector('${setup} a')?.checkVisibility())`), expanded);
+    const label = await evaluate(tab.id, `(() => {
+      const trigger = document.querySelector('${disclosure}');
+      const label = trigger.querySelector('[role="status"] strong');
+      return {
+        text: label.textContent, visible: label.checkVisibility(), hovered: trigger.matches(":hover"),
+        color: getComputedStyle(label).color, defaultColor: getComputedStyle(trigger).color,
+      };
+    })()`);
+    assert.equal(label.text, status);
+    assert(label.visible, `${status} should be visible with aria-expanded=${expanded}`);
+    if (hovered) assert(label.hovered, `${status} trigger should be hovered`);
+    const statusColors = { Pending: "oklch(0.473 0.137 46.201)", Active: "oklch(0.448 0.119 151.328)" };
+    assert.equal(label.color, statusColors[status] ?? label.defaultColor, `${status} text color`);
   }
-  await expectSetup(true);
+  await expectSetup(true, "Pending");
   await see(tab, nameservers[1], setup);
   await see(tab, "Import and Export", setup);
   await see(tab, "before changing nameservers at your registrar", setup);
@@ -1662,31 +1675,40 @@ async function exerciseDomainCreation(tab, url) {
   console.log("Compact nameserver buttons keep their width and focus, copy exact values, reset, and report clipboard rejection");
   assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
   await click(tab, "Domain status Pending", setup);
-  await expectSetup(false);
+  await expectSetup(false, "Pending");
   await click(tab, "Refresh domains", setup);
   await see(tab, "Refresh domains", setup);
-  await expectSetup(false);
+  await expectSetup(false, "Pending");
   zoneDiscovery.set(bureauToken, () => ({ networkError: true }));
   await click(tab, "Refresh domains", setup);
   await see(tab, "Could not reach Cloudflare", `${setup} [role="alert"]`);
-  await expectSetup(false);
+  await expectSetup(false, "Pending");
   zoneDiscovery.delete(bureauToken);
   await click(tab, "Domain status Pending", setup);
-  await expectSetup(true);
-  onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
+  await expectSetup(true, "Pending", true);
   await click(tab, "Retry", setup);
+  await see(tab, "Refresh domains", setup);
+  await expectSetup(true, "Pending");
+  onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
+  await click(tab, "Refresh domains", setup);
   await see(tab, "Active", setup);
-  await expectSetup(false);
+  await expectSetup(false, "Active");
+  const statusPoint = await evaluate(tab.id, `(() => {
+    const box = document.querySelector('${disclosure}').getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  })()`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...statusPoint }, tab.id);
+  await expectSetup(false, "Active", true);
   await evaluate(tab.id, `document.querySelector('${disclosure}').focus()`);
   await pressKey(tab.id, "Enter", 13);
-  await expectSetup(true);
+  await expectSetup(true, "Active");
   await click(tab, "Refresh domains", setup);
   await see(tab, "Refresh domains", setup);
-  await expectSetup(true);
+  await expectSetup(true, "Active");
   await click(tab, "Back to domains");
   await click(tab, "example.co.uk");
   await see(tab, "Active", setup);
-  await expectSetup(false);
+  await expectSetup(false, "Active");
   await exerciseZoneFileImport(tab, false);
   console.log("Pending and Active domains import intact BIND files, enforce the size limit, and handle Cloudflare outcomes");
   const activeIndex = onboardedZones.findIndex(({ name }) => name === "example.co.uk");
@@ -1698,7 +1720,10 @@ async function exerciseDomainCreation(tab, url) {
   await see(tab, "Domains", "h1");
   await see(tab, bureauEmail, "table");
   assert.equal(requests.filter(({ pathname }) => pathname.endsWith("/zone-example.co.uk/dns_records")).length, readsBefore);
-  console.log("Setup disclosure follows activation, preserves manual choices on refresh, and resets on reentry");
+  await click(tab, zoneEmpty.name);
+  await see(tab, "Initializing", setup);
+  await expectSetup(true, "Initializing");
+  console.log("Setup displays persistent status colors, follows activation, preserves manual choices on refresh, and resets on reentry");
   await click(tab, "Connections");
   await click(tab, "Remove", 'li:has(p)', 2);
   await click(tab, "Remove connection", '[role="alertdialog"]');

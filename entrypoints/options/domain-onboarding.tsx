@@ -78,6 +78,11 @@ export function AddDomainForm({ sessionId, destinations, dismiss, refresh, creat
   );
 }
 
+const domainStatusColors = new Map([
+  ["active", "text-green-800"],
+  ["pending", "text-amber-800"],
+]);
+
 export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
   zone: Zone;
   refresh: () => void;
@@ -119,7 +124,9 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
           <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
-          <span role="status">Domain status <strong>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong></span>
+          <span role="status">
+            Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
+          </span>
         </Collapsible.Trigger>
         {refreshButton}
       </div>
