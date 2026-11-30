@@ -18,7 +18,7 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
   return (
     <div className="grid gap-5">
       <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-      <section aria-labelledby="appearance-heading" className="grid gap-4 rounded-lg border border-border bg-background p-4 sm:p-5">
+      <section aria-labelledby="appearance-heading" className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <h2 id="appearance-heading" className="text-lg font-semibold">Appearance</h2>
         <div className="max-w-xs">
           <SelectField label="Theme" name="theme" value={theme.preference} disabled={busy} onChange={(event) => {
@@ -30,7 +30,7 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
         </div>
         {error && <ErrorMessage message={error} />}
       </section>
-      <section aria-labelledby="backup-heading" className="grid gap-4 rounded-lg border border-border bg-background p-4 sm:p-5">
+      <section aria-labelledby="backup-heading" className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="grid gap-1">
           <h2 id="backup-heading" className="text-lg font-semibold">Toolkit backup</h2>
           <p className="text-sm text-muted-foreground">Back up saved connections and preferences in an encrypted file.</p>

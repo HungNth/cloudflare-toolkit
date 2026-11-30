@@ -39,15 +39,15 @@ export function DomainSearch({ domains, disabled, onSelect }: {
         <Combobox.Input name="domainSearch" placeholder="Find a domain…" autoComplete="off" className={controlClass} />
       </div>
       <Combobox.Portal>
-        <Combobox.Positioner align="start" sideOffset={4} className="z-30">
-          <Combobox.Popup className="max-h-80 w-(--anchor-width) min-w-[min(22rem,var(--available-width))] max-w-(--available-width) overflow-auto rounded-lg border border-border bg-background p-1 shadow-lg">
+        <Combobox.Positioner align="start" sideOffset={4} className="z-40">
+          <Combobox.Popup className="max-h-80 w-(--anchor-width) min-w-[min(22rem,var(--available-width))] max-w-(--available-width) overflow-auto rounded-xl border border-border bg-card p-1 shadow-lg">
             <Combobox.Empty className="px-3 py-2 text-sm text-muted-foreground empty:p-0">
               {domains.length ? "No matching domains." : "No loaded domains."}
             </Combobox.Empty>
             <Combobox.List className="grid gap-0.5 data-empty:hidden">
               {(domain: Domain) => (
                 <Combobox.Item key={domain.zone.id} value={domain}
-                  className="grid min-h-11 cursor-pointer gap-0.5 rounded-lg px-3 py-2 text-left text-sm data-highlighted:bg-muted data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring">
+                  className="grid min-h-9 cursor-pointer gap-0.5 rounded-lg px-3 py-1.5 text-left text-sm data-highlighted:bg-accent data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring">
                   <span className="font-medium wrap-anywhere">{domain.zone.name}</span>
                   <span className="text-xs text-muted-foreground wrap-anywhere">
                     {domain.accountLabel} · {domain.connections.map(({ email }) => email).join(", ")}

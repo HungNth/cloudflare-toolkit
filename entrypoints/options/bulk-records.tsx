@@ -35,7 +35,7 @@ export function BulkActionBar({ selectedCount, eligibleCount, disabled, onEdit, 
 }) {
   return (
     <div role="region" aria-label="Bulk DNS actions"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted px-4 py-3">
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3">
       <p className="text-sm font-medium">{recordCountLabel(selectedCount)} selected</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={disabled || eligibleCount === 0} onClick={onEdit}>
@@ -110,7 +110,7 @@ export function BulkProxyDialog({ zone, accountLabel, email, selectedCount, elig
             <div className="flex flex-wrap gap-2">
               {[true, false].map((option) => (
                 <label key={String(option)}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-control px-2 hover:bg-muted has-checked:bg-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-card px-2.5 hover:bg-accent has-checked:bg-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
                   <input type="radio" name="proxyStatus" checked={proxied === option}
                     onChange={() => setProxied(option)} className="size-4 shrink-0 accent-primary-pressed" />
                   <ProxyStatus proxied={option} />

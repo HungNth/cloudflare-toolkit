@@ -167,7 +167,7 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
 
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;
   return (
-    <section aria-label="Domain setup" className="grid gap-3 rounded-lg border border-border bg-background p-4">
+    <section aria-label="Domain setup" className="grid gap-3 rounded-xl border border-border bg-card p-4">
       <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>

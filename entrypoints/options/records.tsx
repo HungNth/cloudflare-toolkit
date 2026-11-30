@@ -69,9 +69,9 @@ function RecordCell({ field, text, id }: { field: "name" | "content"; text: stri
             {line}
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Positioner align="start" sideOffset={4}>
+            <Popover.Positioner align="start" sideOffset={4} className="z-40">
               <Popover.Popup aria-label={`Full record ${field}`}
-                className="grid max-h-(--available-height) max-w-[min(32rem,var(--available-width))] gap-2 overflow-auto rounded-lg border border-border bg-background p-3 shadow-md">
+                className="grid max-h-(--available-height) max-w-[min(32rem,var(--available-width))] gap-2 overflow-auto rounded-xl border border-border bg-card p-3 shadow-lg">
                 <FullRecordValue key={text} text={text} />
               </Popover.Popup>
             </Popover.Positioner>
@@ -260,7 +260,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
             onClick={reloadRecords}>{reloadRequired || !readError ? "Reload DNS records" : "Retry"}</Button>
         </div>
       )}
-      {notice && <p role="status" className="rounded-lg border border-border bg-muted px-4 py-3 text-sm whitespace-pre-line wrap-anywhere">{notice}</p>}
+      {notice && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm whitespace-pre-line wrap-anywhere">{notice}</p>}
       {!readError && !records && <p role="status" className="text-sm text-muted-foreground">Loading DNS records…</p>}
       {records && selectedRecords.length > 0 && (
         <BulkActionBar selectedCount={selectedRecords.length} eligibleCount={eligibleRecords.length}
@@ -282,7 +282,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       )}
       {records && (
         <div role="region" aria-label="DNS Records table" tabIndex={0}
-          className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          className="overflow-x-auto rounded-xl border border-border bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <table aria-label={`DNS records for ${zone.name}`} className="w-full min-w-[70rem] table-fixed text-left text-sm">
             <colgroup>
               <col className="w-15" />
@@ -294,7 +294,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
               <col className="w-[12%]" />
               <col />
             </colgroup>
-            <thead className="bg-muted">
+            <thead className="border-b border-border bg-muted text-[13px] font-semibold">
               <tr>
                 <th scope="col" className="px-2 py-1">
                   <label className="flex min-h-9 min-w-9 cursor-pointer items-center justify-center">
@@ -309,7 +309,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border [&:has(tr:nth-child(5))_tr:nth-child(even)]:bg-accent">
               {matchingRecords.map((record) => (
                 <tr key={record.id}>
                   <td className="px-2 py-1">

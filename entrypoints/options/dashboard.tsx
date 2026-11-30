@@ -397,16 +397,16 @@ function DomainList({
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border bg-background">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-left text-sm">
-          <thead className="bg-muted">
+          <thead className="border-b border-border bg-muted text-[13px] font-semibold">
             <tr>
               <th scope="col" className="px-4 py-3">Domain</th>
               <th scope="col" className="px-4 py-3">Cloudflare account</th>
               <th scope="col" className="px-4 py-3">Management email</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border [&:has(tr:nth-child(5))_tr:nth-child(even)]:bg-accent">
             {domains.map((domain) => (
               <tr key={domain.zone.id}>
                 <th scope="row" className="px-2 py-1 font-normal">
@@ -440,7 +440,7 @@ function ConnectionList({ connections, results, replace, remove }: {
   remove: (connection: Connection) => void;
 }) {
   return (
-    <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
       {connections.map((connection) => {
         const result = results[connection.id];
         return (

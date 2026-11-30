@@ -523,6 +523,14 @@ async function exerciseRecords(tab) {
     .some(button => button.textContent.includes("Copy"))`;
   assert.equal(await evaluate(tab.id, hasCopyButton), false);
   await see(tab, "denied access", '[role="alert"]');
+  const alertStyle = await evaluate(tab.id, `(() => {
+    const el = document.querySelector('[role="alert"]');
+    const s = getComputedStyle(el);
+    return { bg: s.backgroundColor, color: s.color, radius: s.borderRadius };
+  })()`);
+  assert.equal(alertStyle.bg, "rgb(254, 240, 238)", JSON.stringify(alertStyle));
+  assert.equal(alertStyle.radius, "8px", JSON.stringify(alertStyle));
+  assert(contrast(alertStyle.color, alertStyle.bg) >= 4.5, JSON.stringify(alertStyle));
   await click(tab, "Retry");
   await see(tab, "denied access", '[role="alert"]');
   await click(tab, "Back to domains");
@@ -931,6 +939,26 @@ async function exerciseCompactRecords(tab) {
     if (width === 1440) {
       assert(layout.tableWidth > 1006, JSON.stringify(layout));
       await verifyBundledFonts(tab.id, { checkMono: true });
+      const tableStyle = await evaluate(tab.id, `(() => {
+        const region = document.querySelector('[aria-label="DNS Records table"]');
+        const table = region.querySelector("table");
+        const thead = table.tHead;
+        const rows = [...table.tBodies[0].rows];
+        return {
+          wrapperBg: getComputedStyle(region).backgroundColor,
+          wrapperRadius: getComputedStyle(region).borderRadius,
+          theadBg: getComputedStyle(thead).backgroundColor,
+          thSize: getComputedStyle(thead.rows[0].cells[1]).fontSize,
+          rowCount: rows.length,
+          evenRowBg: rows[1] ? getComputedStyle(rows[1]).backgroundColor : null,
+        };
+      })()`);
+      assert.equal(tableStyle.wrapperBg, "rgb(255, 255, 255)", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.wrapperRadius, "12px", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.theadBg, "rgb(250, 250, 250)", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.thSize, "13px", JSON.stringify(tableStyle));
+      assert.equal(tableStyle.rowCount, 4);
+      assert.equal(tableStyle.evenRowBg, "rgba(0, 0, 0, 0)", JSON.stringify(tableStyle));
     } else {
       const collapsed = await evaluate(tab.id, `(() => {
         const aside = document.querySelector("aside").getBoundingClientRect();
@@ -1039,6 +1067,17 @@ async function exerciseBulkProxy(tab) {
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
+  const striped = await evaluate(tab.id, `(() => {
+    const rows = [...document.querySelectorAll("tbody tr")];
+    return {
+      count: rows.length,
+      oddBg: getComputedStyle(rows[0]).backgroundColor,
+      evenBg: getComputedStyle(rows[1]).backgroundColor,
+    };
+  })()`);
+  assert.equal(striped.count, 6);
+  assert.equal(striped.oddBg, "rgba(0, 0, 0, 0)", JSON.stringify(striped));
+  assert.equal(striped.evenBg, "rgb(244, 244, 244)", JSON.stringify(striped));
 
   await setRowSelected(tab, `Select CAA ${zoneA.name}`, true);
   await see(tab, "Edit 0 records");
@@ -2557,6 +2596,29 @@ async function exerciseThemes(settings, url, popupUrl) {
     await assertTextContrast(records, proxyLabel, 'div:has(> table)');
     await assertTextContrast(records, `${dialog} button[role="switch"] span:last-child`, dialog);
     await assertTextContrast(records, `${dialog} h2`, dialog);
+    const expectedCardBg = appearance === "dark" ? "rgb(15, 15, 15)" : "rgb(255, 255, 255)";
+    const settingsCards = await evaluate(settings.id, `Array.from(document.querySelectorAll("main section"), (el) => ({
+      bg: getComputedStyle(el).backgroundColor,
+      radius: getComputedStyle(el).borderRadius,
+    }))`);
+    assert(settingsCards.length >= 2 && settingsCards.every((c) => c.bg === expectedCardBg && c.radius === "12px"), JSON.stringify(settingsCards));
+    const recordsSurfaces = await evaluate(records.id, `(() => {
+      const card = (sel) => {
+        const el = document.querySelector(sel);
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, radius: s.borderRadius };
+      };
+      return {
+        setup: card('section[aria-label="Domain setup"]'),
+        table: card('[aria-label="DNS Records table"]'),
+        dialog: card('${dialog}'),
+        input: card('${dialog} input[name="content"]'),
+      };
+    })()`);
+    assert.deepEqual(recordsSurfaces.setup, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.table, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.dialog, { bg: expectedCardBg, radius: "12px" });
+    assert.deepEqual(recordsSurfaces.input, { bg: expectedCardBg, radius: "6px" });
     await pressKey(records.id, "Tab", 9);
     const focus = await evaluate(records.id, `(() => {
       const style = getComputedStyle(document.activeElement);
@@ -2886,7 +2948,7 @@ async function verifyExtensionIcons(output, tab) {
   console.log("manifest PNG icons and options SVG favicon verified");
 }
 
-async function verifyBundledFonts(sessionId, { checkMono = false, output = resolve(".output/chrome-mv3") } = {}) {
+function verifyFontAssets(output) {
   const assetsDir = resolve(output, "assets");
   const assets = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
   assert(assets.some((name) => /^inter-.*\.woff2$/i.test(name)), `Missing bundled Inter Variable woff2 files in ${assetsDir}`);
@@ -2895,6 +2957,9 @@ async function verifyBundledFonts(sessionId, { checkMono = false, output = resol
     const content = readFileSync(resolve(output, file), "utf8");
     assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content), false, `External font CDN reference found in ${file}`);
   }
+}
+
+async function verifyBundledFonts(sessionId, { checkMono = false } = {}) {
   const loaded = await evaluate(sessionId, `(async () => {
     await document.fonts.ready;
     const bodyStyle = getComputedStyle(document.body);
@@ -3183,6 +3248,7 @@ try {
   const version = await send('Browser.getVersion');
   console.log(version.product);
   const output = resolve('.output/chrome-mv3');
+  verifyFontAssets(output);
   const manifest = JSON.parse(readFileSync(resolve(output, 'manifest.json')));
   const { id: extensionId } = await send('Extensions.loadUnpacked', { path: output });
   const popupUrl = `chrome-extension://${extensionId}/${manifest.action.default_popup}`;
@@ -3234,7 +3300,7 @@ try {
     assert(parseFloat(details.radius) >= 999, `Expected pill radius on CTA: ${JSON.stringify(details)}`);
     assert.equal(details.border, 'rgba(0, 0, 0, 0)');
     assert(Math.abs(details.h - 40) <= 1, `Expected 40px popup CTA height: ${JSON.stringify(details)}`);
-    await verifyBundledFonts(sessionId, { output });
+    await verifyBundledFonts(sessionId);
     await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, expectBrandBadge: true });
 
     if (method === 'keyboard') {
@@ -3294,6 +3360,7 @@ try {
     await send('Target.closeTarget', { targetId: opened.targetId });
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
+    await eventually('toolbar popup closed', async () => !(await targets()).some(target => target.targetId === popup.targetId));
   }
   const backupPath = restoreOnly
     ? await createToolkitBackupFixture(dashboardUrl)
