@@ -16,7 +16,7 @@ function Popup() {
 
   // Chrome sizes the toolbar popup from in-flow content, so reserve room for the open menu.
   return (
-    <main className="w-80 max-w-full bg-background font-sans text-foreground has-[button[aria-expanded=true]]:min-h-52">
+    <main className="w-80 max-w-full bg-background font-sans text-foreground in-[body:has([role=menu])]:min-h-52">
       <header className="flex items-center gap-2 border-b border-border bg-card px-4 py-2">
         <h1 className="flex items-center gap-2">
           <CloudflareBrand size="sm" />
@@ -32,7 +32,7 @@ function Popup() {
         >
           Open Cloudflare Toolkit
         </Button>
-        {error && <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">Could not open the Toolkit.</p>}
+        {error && <p role="alert" className="toolkit-notice-enter mt-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">Could not open the Toolkit.</p>}
       </div>
     </main>
   );

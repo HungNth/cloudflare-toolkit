@@ -12,7 +12,23 @@ interface Destination {
   account: Zone["account"] | undefined;
 }
 
-export function AddDomainForm({ sessionId, destinations, dismiss, refresh, created }: {
+export function AddDomainForm({ open, sessionId, destinations, dismiss, refresh, created }: {
+  open: boolean;
+  sessionId: string;
+  destinations: Destination[];
+  dismiss: () => void;
+  refresh: () => void;
+  created: (zone: Zone, connectionId: string) => void;
+}) {
+  return (
+    <Modal open={open} title="Add domain" description="Add a domain you already own to Cloudflare with Full setup."
+      dismiss={dismiss}>
+      <AddDomainBody sessionId={sessionId} destinations={destinations} dismiss={dismiss} refresh={refresh} created={created} />
+    </Modal>
+  );
+}
+
+function AddDomainBody({ sessionId, destinations, dismiss, refresh, created }: {
   sessionId: string;
   destinations: Destination[];
   dismiss: () => void;
@@ -25,56 +41,53 @@ export function AddDomainForm({ sessionId, destinations, dismiss, refresh, creat
   const destination = destinations.find(({ connection }) => connection.id === connectionId);
 
   return (
-    <Modal title="Add domain" description="Add a domain you already own to Cloudflare with Full setup."
-      dismiss={dismiss} busy={busy}>
-      <form className="grid gap-4" onSubmit={(event) => {
-        const data = formData(event);
-        if (!destination || busy || unconfirmed) return;
-        void run(async () => {
-          try {
-            const access = accessConnection(sessionId, connectionId);
-            const accountId = destination.account?.id ?? String(data.get("accountId")).trim().toLowerCase();
-            const zone = await createZone(String(data.get("domain")).trim(), accountId, access);
-            created(zone, connectionId);
-          } catch (error) {
-            if (error instanceof ZoneCreationUnconfirmed) setUnconfirmed(true);
-            throw error;
-          }
-        });
-      }}>
-        <SelectField label="Cloudflare account" name="connection" value={connectionId} required disabled={busy || unconfirmed}
-          onChange={(event) => setConnectionId(event.target.value)}>
-          <option value="" disabled>Select an account</option>
-          {destinations.map(({ connection, account }, index) => (
-            <option key={connection.id} value={connection.id}>
-              {account?.name ?? "No visible domains"} · {connection.email}
-              {destinations.some((other) => other.connection.id !== connection.id &&
-                other.connection.email === connection.email && other.account?.name === account?.name) &&
-                ` · Connection ${index + 1}`}
-            </option>
-          ))}
-        </SelectField>
-        {destination && !destination.account && (
-          <div className="grid gap-1">
-            <Field key={connectionId} label="Account ID" name="accountId" required maxLength={32} autoComplete="off"
-              aria-describedby="account-id-help" disabled={busy || unconfirmed} />
-            <p id="account-id-help" className="text-sm text-muted-foreground">
-              Select the intended account in Cloudflare Dashboard and use <strong>Copy account ID</strong> in search.
-            </p>
-          </div>
-        )}
-        <Field label="Apex domain" name="domain" placeholder="example.com" maxLength={254} autoComplete="off"
-          required disabled={busy || unconfirmed} />
-        {destinations.length === 0 && <ErrorMessage message="No Account API Token connection is available. Check Connections and try again." />}
-        {error && <ErrorMessage message={error} />}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-          {unconfirmed
-            ? <Button type="button" onClick={refresh}>Refresh domains</Button>
-            : <Button type="submit" disabled={!destination || busy}>{busy ? "Creating…" : "Create zone"}</Button>}
+    <form className="grid gap-4" onSubmit={(event) => {
+      const data = formData(event);
+      if (!destination || busy || unconfirmed) return;
+      void run(async () => {
+        try {
+          const access = accessConnection(sessionId, connectionId);
+          const accountId = destination.account?.id ?? String(data.get("accountId")).trim().toLowerCase();
+          const zone = await createZone(String(data.get("domain")).trim(), accountId, access);
+          created(zone, connectionId);
+        } catch (error) {
+          if (error instanceof ZoneCreationUnconfirmed) setUnconfirmed(true);
+          throw error;
+        }
+      });
+    }}>
+      <SelectField label="Cloudflare account" name="connection" value={connectionId} required disabled={busy || unconfirmed}
+        onChange={(event) => setConnectionId(event.target.value)}>
+        <option value="" disabled>Select an account</option>
+        {destinations.map(({ connection, account }, index) => (
+          <option key={connection.id} value={connection.id}>
+            {account?.name ?? "No visible domains"} · {connection.email}
+            {destinations.some((other) => other.connection.id !== connection.id &&
+              other.connection.email === connection.email && other.account?.name === account?.name) &&
+              ` · Connection ${index + 1}`}
+          </option>
+        ))}
+      </SelectField>
+      {destination && !destination.account && (
+        <div className="grid gap-1">
+          <Field key={connectionId} label="Account ID" name="accountId" required maxLength={32} autoComplete="off"
+            aria-describedby="account-id-help" disabled={busy || unconfirmed} />
+          <p id="account-id-help" className="text-sm text-muted-foreground">
+            Select the intended account in Cloudflare Dashboard and use <strong>Copy account ID</strong> in search.
+          </p>
         </div>
-      </form>
-    </Modal>
+      )}
+      <Field label="Apex domain" name="domain" placeholder="example.com" maxLength={254} autoComplete="off"
+        required disabled={busy || unconfirmed} />
+      {destinations.length === 0 && <ErrorMessage message="No Account API Token connection is available. Check Connections and try again." />}
+      {error && <ErrorMessage message={error} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+        {unconfirmed
+          ? <Button type="button" onClick={refresh}>Refresh domains</Button>
+          : <Button type="submit" disabled={!destination || busy}>{busy ? "Creating…" : "Create zone"}</Button>}
+      </div>
+    </form>
   );
 }
 
@@ -169,26 +182,28 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;
   return (
     <section aria-label="Domain setup" className="grid gap-3 rounded-xl border border-border bg-card p-4">
-      <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} className="grid gap-3">
+      <Collapsible.Root key={zone.status} defaultOpen={zone.status !== "active"} className="grid">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
-            <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
+            <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 transition-transform duration-180 ease-out group-aria-expanded/button:rotate-45 motion-reduce:transition-none" />
             <span role="status">
               Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
             </span>
           </Collapsible.Trigger>
           {refreshButton}
         </div>
-        {refreshError && <ErrorMessage message={refreshError} />}
-        <Collapsible.Panel className="grid gap-3">
-          <NameserverList zone={zone} copiedNameserver={copiedNameserver} copying={copying} copy={copy} />
-          {zone.status === "pending" && (
-            <p className="text-sm text-muted-foreground">
-              Review your DNS records or use <strong>Import and Export</strong> to import a BIND zone file before changing nameservers at your registrar.
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
+        {refreshError && <div className="mt-3"><ErrorMessage message={refreshError} /></div>}
+        <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-180 ease-out data-starting-style:h-0 data-ending-style:h-0 motion-reduce:transition-none [&[hidden]:not([hidden='until-found'])]:hidden">
+          <div className="grid gap-3 pt-3">
+            <NameserverList zone={zone} copiedNameserver={copiedNameserver} copying={copying} copy={copy} />
+            {zone.status === "pending" && (
+              <p className="text-sm text-muted-foreground">
+                Review your DNS records or use <strong>Import and Export</strong> to import a BIND zone file before changing nameservers at your registrar.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <a className={buttonVariants({ variant: "link" })} href={dnsUrl} target="_blank" rel="noreferrer">Open Cloudflare DNS</a>
+            </div>
           </div>
         </Collapsible.Panel>
       </Collapsible.Root>

@@ -382,7 +382,7 @@ async function openDashboard(url) {
 
 function buttons(label, scope) {
   return `Array.from(document.querySelectorAll(${JSON.stringify(scope ? scope + " button" : "button, nav a[href]")})).filter(button =>
-    !button.disabled && (button.getAttribute("aria-label") ?? button.textContent.trim()) === ${JSON.stringify(label)})`;
+    !button.disabled && !button.closest('[role="dialog"][data-closed], [role="alertdialog"][data-closed], [role="menu"][data-closed]') && (button.getAttribute("aria-label") ?? button.textContent.trim()) === ${JSON.stringify(label)})`;
 }
 
 async function mouseClickPoint(tab, point) {
@@ -599,15 +599,21 @@ async function exerciseRecords(tab) {
   assert.equal(requests.at(-1).token, secondToken);
 
   const proxySwitch = '[role="dialog"] [role="switch"][aria-label="Proxy status"]';
-  async function switchState(checked) {
+  async function switchState(checked, expectedFill) {
     const label = checked ? "Proxied" : "DNS only";
     await see(tab, label, proxySwitch);
-    return evaluate(tab.id, `(() => {
+    const read = () => evaluate(tab.id, `(() => {
       const control = document.querySelector(${JSON.stringify(proxySwitch)});
       const cloud = control.querySelector("svg");
       return { checked: control.getAttribute("aria-checked"), fill: getComputedStyle(cloud.querySelector("path")).fill,
         shape: [...cloud.querySelectorAll("path")].map(path => path.getAttribute("d")) };
     })()`);
+    const immediate = await read();
+    if (expectedFill && immediate.fill !== expectedFill) {
+      await eventually(`cloud fill ${expectedFill}`, async () => (await read()).fill === expectedFill);
+      return read();
+    }
+    return immediate;
   }
   async function tableProxyStatus(content, label) {
     await see(tab, content, "table");
@@ -665,7 +671,7 @@ async function exerciseRecords(tab) {
       })()`);
       assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(24, 24, 24)", style: "solid" });
       await pressKey(tab.id, " ", 32);
-      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(190, 60, 4)", shape: dnsOnly.shape });
+      assert.deepEqual(await switchState(true, "rgb(190, 60, 4)"), { checked: "true", fill: "rgb(190, 60, 4)", shape: dnsOnly.shape });
       await clickElement(tab, `${proxySwitch} svg`);
       assert.equal((await switchState(false)).checked, "false");
       await clickElement(tab, `${proxySwitch} svg + span`);
@@ -1522,6 +1528,8 @@ async function exerciseDomainSort(tab, url) {
   await send("Target.closeTarget", { targetId: tab.targetId });
   tab = await openDashboard(url);
   await see(tab, catalogEmailZ, "table");
+  await see(tab, firstEmail, "table");
+  await eventually("domains finished loading", () => evaluate(tab.id, '!document.body.textContent.includes("Loading domains")'));
   assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\').value'), "email");
   assert.deepEqual(await domainRows(tab), emailOrder);
   console.log("Domains sort supports Domain A–Z, Cloudflare account, Management email, and persists across reopen");
@@ -1867,7 +1875,8 @@ async function exerciseDomainCreation(tab, url) {
   const disclosure = `${setup} button[aria-expanded]`;
   async function expectSetup(expanded, status, hovered = false) {
     assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)})?.getAttribute("aria-expanded")`), String(expanded));
-    assert.equal(await evaluate(tab.id, `Boolean(document.querySelector('${setup} a')?.checkVisibility())`), expanded);
+    await eventually(`setup panel visibility ${expanded}`, () =>
+      evaluate(tab.id, `Boolean(document.querySelector('${setup} a')?.checkVisibility()) === ${String(expanded)}`));
     const label = await evaluate(tab.id, `(() => {
       const trigger = document.querySelector('${disclosure}');
       const label = trigger.querySelector('[role="status"] strong');
@@ -2833,6 +2842,524 @@ async function exerciseCrossViewInvalidation(tab1, url) {
     await send("Target.closeTarget", { targetId: tab2.targetId }).catch(() => {});
   }
   console.log("Cross-view invalidation notifies other tabs and Connections without background reads, preserves drafts, and rejects pre-write delayed responses");
+}
+
+async function emulateMedia(tab, { appearance = "light", reducedMotion = false } = {}) {
+  const motion = reducedMotion ? "reduce" : "no-preference";
+  await send("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-color-scheme", value: appearance },
+      { name: "prefers-reduced-motion", value: motion },
+    ],
+  }, tab.id);
+  await eventually(`media ${appearance} / ${motion}`, () => evaluate(tab.id,
+    `matchMedia(${JSON.stringify(`(prefers-color-scheme: ${appearance})`)}).matches &&
+     matchMedia(${JSON.stringify(`(prefers-reduced-motion: ${motion})`)}).matches`));
+}
+
+async function sampleMotion(tab, readExpression, action, durationMs = 260) {
+  await evaluate(tab.id, `(() => {
+    const read = () => (${readExpression});
+    const frames = [{ t: 0, value: read() }];
+    let stopped = false;
+    window.__stopMotionSample = () => {
+      stopped = true;
+      frames.push({ t: performance.now() - start, value: read() });
+      return frames;
+    };
+    const start = performance.now();
+    function tick() {
+      if (stopped) return;
+      const elapsed = performance.now() - start;
+      frames.push({ t: elapsed, value: read() });
+      if (elapsed < ${durationMs}) requestAnimationFrame(tick);
+      else window.__motionSampleDone = true;
+    }
+    window.__motionSampleDone = false;
+    requestAnimationFrame(tick);
+  })()`);
+  await action();
+  await delay(durationMs + 40);
+  return evaluate(tab.id, "window.__stopMotionSample()");
+}
+
+async function exerciseAccessibleMotion(output, url, popupUrl) {
+  const userDataDir = resolve(profile, "accessible-motion-profile");
+  await restartWithExtension(output, url, userDataDir);
+  const tab = await openDashboard(url);
+  const popup = await openDashboard(popupUrl);
+
+  async function expectFocusImmediate(targetTab) {
+    const style = await evaluate(targetTab.id, `(() => {
+      const el = document.activeElement;
+      if (!el) return null;
+      const s = getComputedStyle(el);
+      return {
+        visible: el.matches(":focus-visible"),
+        style: s.outlineStyle,
+        width: s.outlineWidth,
+        color: s.outlineColor,
+        transition: s.transitionProperty,
+      };
+    })()`);
+    assert(style?.visible, `Expected activeElement :focus-visible: ${JSON.stringify(style)}`);
+    assert.equal(style.style, "solid");
+    assert.equal(style.width, "2px");
+    assert(!style.transition.includes("outline"), `Outline must not transition: ${style.transition}`);
+    return style;
+  }
+
+  async function hoverAndSample(targetTab, point, readExpression, reducedMotion, baseValue) {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, targetTab.id);
+    if (baseValue !== undefined) {
+      await eventually("hover state settled at rest", () =>
+        evaluate(targetTab.id, `(${readExpression}) === ${JSON.stringify(baseValue)}`));
+    }
+    return sampleMotion(
+      targetTab,
+      readExpression,
+      () => send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, targetTab.id),
+      reducedMotion ? 80 : 220,
+    );
+  }
+
+  function distinctSerialized(samples) {
+    const seen = [];
+    for (const { value } of samples) {
+      const key = JSON.stringify(value);
+      if (!seen.includes(key)) seen.push(key);
+    }
+    return seen;
+  }
+
+  async function activateTab(targetTab) {
+    await send("Target.activateTarget", { targetId: targetTab.targetId });
+    await eventually("tab active", () => evaluate(targetTab.id, "document.hasFocus() && !document.hidden"));
+    await evaluate(targetTab.id, "document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))");
+  }
+
+  try {
+    // 1. Popup & Vault hover colors + immediate keyboard focus (#86) across Light/Dark & reduced motion
+    for (const reducedMotion of [false, true]) {
+      for (const appearance of ["light", "dark"]) {
+        await emulateMedia(popup, { appearance, reducedMotion });
+        await expectAppearance(popup, appearance);
+        await activateTab(popup);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, popup.id);
+        const ctaPoint = await evaluate(popup.id, `(() => {
+          const b = document.querySelector('main > div button');
+          const r = b.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        const ctaHover = await hoverAndSample(popup, ctaPoint,
+          `getComputedStyle(document.querySelector('main > div button')).backgroundColor`, reducedMotion, "rgb(255, 94, 30)");
+        const ctaDistinct = distinctSerialized(ctaHover);
+        if (reducedMotion) {
+          assert.equal(ctaHover.at(-1).value, "rgb(255, 112, 55)");
+          assert(ctaDistinct.length <= 2, `Reduced motion popup CTA hover should settle immediately: ${JSON.stringify(ctaHover)}`);
+        } else {
+          assert(ctaDistinct.length >= 3, `Expected intermediate popup CTA hover colors: ${JSON.stringify(ctaHover)}`);
+          assert.equal(ctaHover.at(-1).value, "rgb(255, 112, 55)");
+        }
+        // Focus moves immediately during an active hover leave transition.
+        await evaluate(popup.id, "document.querySelector('header button').focus()");
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, popup.id);
+        await pressKey(popup.id, "Tab", 9);
+        const popupFocus = await expectFocusImmediate(popup);
+        assert.equal(popupFocus.color, appearance === "dark" ? "rgb(240, 227, 222)" : "rgb(24, 24, 24)");
+
+        // Vault screen CTA hover + focus (#86)
+        await emulateMedia(tab, { appearance, reducedMotion });
+        await expectAppearance(tab, appearance);
+        await activateTab(tab);
+        await evaluate(tab.id, `document.querySelector('input[name="confirmation"]').focus()`);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, tab.id);
+        const vaultBtnPoint = await evaluate(tab.id, `(() => {
+          const b = document.querySelector('main button[type="submit"]');
+          b.scrollIntoView({ block: "center" });
+          const r = b.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        const vaultHover = await hoverAndSample(tab, vaultBtnPoint,
+          `getComputedStyle(document.querySelector('main button[type="submit"]')).backgroundColor`, reducedMotion, "rgb(255, 94, 30)");
+        if (reducedMotion) {
+          assert.equal(vaultHover.at(-1).value, "rgb(255, 112, 55)");
+          assert(distinctSerialized(vaultHover).length <= 2);
+        } else {
+          assert(distinctSerialized(vaultHover).length >= 3, `Expected Vault CTA hover frames: ${JSON.stringify(vaultHover)}`);
+        }
+        await pressKey(tab.id, "Tab", 9);
+        await expectFocusImmediate(tab);
+      }
+    }
+
+    await emulateMedia(tab, { appearance: "light", reducedMotion: false });
+    await send("Target.activateTarget", { targetId: tab.targetId });
+    await see(tab, "Set up your vault", "h1");
+    await fill(tab, "password", password);
+    await fill(tab, "confirmation", password);
+    await click(tab, "Create vault");
+    await connect(tab, bureauEmail, bureauToken, { account: true });
+    await connect(tab, secondEmail, secondToken, { account: true });
+    await see(tab, bureauEmail, "table");
+
+    // Create a Full setup Pending zone so Cloudflare nameserver Copy buttons are present (#87, #89)
+    await click(tab, "Add domain");
+    await selectOption(tab, "connection", bureauEmail);
+    await fill(tab, "domain", "motion.test");
+    await click(tab, "Create zone", '[role="dialog"]');
+    const motionZoneId = "zone-motion.test";
+    await see(tab, "motion.test", "main");
+    await see(tab, "Pending", '[aria-label="Domain setup"]');
+    zoneRecords.set(zoneA.id, [{ ...original }, { ...similar }, { ...proxiedCname }, { ...unproxiableA }]);
+    zoneRecords.set(motionZoneId, [{ ...original, id: "motion-a" }]);
+    await click(tab, "Refresh domain", '[aria-label="Domain setup"]');
+    await see(tab, "192.0.2.1", "table");
+    await click(tab, "Back to domains");
+    await see(tab, "motion.test", "table");
+
+    // 2. Dashboard hover, navigation fade (#88), dialogs/menus/notices/AXTree (#89), Proxy switch & Domain setup (#87)
+    for (const reducedMotion of [false, true]) {
+      for (const appearance of ["light", "dark"]) {
+        await emulateMedia(tab, { appearance, reducedMotion });
+        await expectAppearance(tab, appearance);
+        await send("Target.activateTarget", { targetId: tab.targetId });
+
+        // Sidebar hover + immediate focus (#86)
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, tab.id);
+        const navPoint = await evaluate(tab.id, `(() => {
+          const link = document.querySelector('nav a[href*="connections"]');
+          const r = link.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        const navHover = await hoverAndSample(tab, navPoint,
+          `getComputedStyle(document.querySelector('nav a[href*="connections"]')).backgroundColor`, reducedMotion, "rgba(0, 0, 0, 0)");
+        const expectedAccent = appearance === "dark" ? "rgb(38, 38, 38)" : "rgb(244, 244, 244)";
+        assert.equal(navHover.at(-1).value, expectedAccent);
+        if (!reducedMotion) {
+          assert(distinctSerialized(navHover).length >= 3, `Sidebar nav hover should ease: ${JSON.stringify(navHover)}`);
+        } else {
+          assert(distinctSerialized(navHover).length <= 2);
+        }
+        await evaluate(tab.id, `document.querySelector('nav a').focus()`);
+        await pressKey(tab.id, "Tab", 9);
+        const navFocus = await expectFocusImmediate(tab);
+        assert.equal(navFocus.color, appearance === "dark" ? "rgb(240, 227, 222)" : "rgb(24, 24, 24)");
+
+        // Theme menu fade in/out, Escape focus return & rapid close/reopen (#89)
+        const themeBtn = 'header button[aria-label="Theme"]';
+        await evaluate(tab.id, `document.querySelector(${JSON.stringify(themeBtn)}).focus()`);
+        const menuIn = await sampleMotion(
+          tab,
+          `(() => { const p = document.querySelector('[role="menu"]'); return p ? parseFloat(getComputedStyle(p).opacity) : null; })()`,
+          () => pressKey(tab.id, "Enter", 13),
+          reducedMotion ? 80 : 200,
+        );
+        await expectThemeMenu(tab, "System");
+        assert.equal(menuIn.at(-1).value, 1);
+        if (!reducedMotion) {
+          assert(menuIn.some(({ value }) => value !== null && value < 1), `Menu should fade in: ${JSON.stringify(menuIn)}`);
+        }
+        // Theme menu item hover (#86)
+        const itemPoint = await evaluate(tab.id, `(() => {
+          const item = document.querySelectorAll('[role="menu"] [role="menuitemradio"]')[1];
+          const r = item.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()`);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...itemPoint }, tab.id);
+        await eventually("menu item highlighted", () => evaluate(tab.id,
+          `getComputedStyle(document.querySelectorAll('[role="menu"] [role="menuitemradio"]')[1]).backgroundColor === ${JSON.stringify(expectedAccent)}`));
+
+        const menuOut = await sampleMotion(
+          tab,
+          `(() => { const p = document.querySelector('[role="menu"]'); return p ? parseFloat(getComputedStyle(p).opacity) : null; })()`,
+          () => pressKey(tab.id, "Escape", 27),
+          reducedMotion ? 80 : 200,
+        );
+        await expectThemeMenuClosed(tab);
+        assert.equal(menuOut.at(-1).value, null);
+        assert(await evaluate(tab.id, `document.activeElement === document.querySelector(${JSON.stringify(themeBtn)})`));
+        if (!reducedMotion) {
+          assert(menuOut.some(({ value }) => value !== null && value > 0 && value < 1), `Menu should fade out: ${JSON.stringify(menuOut)}`);
+        }
+        // Quick open/close/reopen settles on open
+        await pressKey(tab.id, "Enter", 13);
+        await delay(30);
+        await pressKey(tab.id, "Escape", 27);
+        await delay(30);
+        await pressKey(tab.id, "Enter", 13);
+        await expectThemeMenu(tab, "System");
+        await pressKey(tab.id, "Escape", 27);
+        await expectThemeMenuClosed(tab);
+
+        // Destination navigation fade (#88): keep header/aside steady
+        await evaluate(tab.id, `(() => {
+          window.__steadyHeader = document.querySelector('header');
+          window.__steadySidebar = document.querySelector('aside');
+        })()`);
+        const navEnter = await sampleMotion(
+          tab,
+          `(() => { const p = document.querySelector('.toolkit-page-enter'); return p ? parseFloat(getComputedStyle(p).opacity) : null; })()`,
+          () => click(tab, "Settings"),
+          reducedMotion ? 80 : 220,
+        );
+        await see(tab, "Settings", "h1");
+        assert.equal(navEnter.at(-1).value, 1);
+        assert(await evaluate(tab.id, `window.__steadyHeader === document.querySelector('header') && window.__steadySidebar === document.querySelector('aside')`));
+        if (!reducedMotion) {
+          assert(navEnter.some(({ value }) => value !== null && value < 1), `Settings destination should fade in: ${JSON.stringify(navEnter)}`);
+        } else {
+          assert(navEnter.every(({ value }) => value === null || value === 1));
+        }
+        // Rapid navigation settles on Domains
+        await click(tab, "Connections");
+        await delay(20);
+        await click(tab, "Domains");
+        await see(tab, "Domains", "h1");
+
+        // Open Pending domain -> DNS Records fade-in (#88)
+        const recordsEnter = await sampleMotion(
+          tab,
+          `(() => { const p = document.querySelector('.toolkit-page-enter'); return p ? parseFloat(getComputedStyle(p).opacity) : null; })()`,
+          () => click(tab, "motion.test"),
+          reducedMotion ? 80 : 220,
+        );
+        await see(tab, "192.0.2.1", "table");
+        if (!reducedMotion) {
+          assert(recordsEnter.some(({ value }) => value !== null && value < 1), `DNS Records should fade in: ${JSON.stringify(recordsEnter)}`);
+        }
+
+        // Domain setup card height + synced chevron rotation (#87)
+        const setup = '[aria-label="Domain setup"]';
+        const disclosure = `${setup} button[aria-expanded]`;
+        const chevron = `${disclosure} > span:first-child`;
+        const panelSel = `${setup} a`;
+        await see(tab, "Pending", setup);
+        const panelId = await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)}).getAttribute('aria-controls')`);
+        const collapseSamples = await sampleMotion(
+          tab,
+          `(() => {
+            const p = document.getElementById(${JSON.stringify(panelId)});
+            const c = document.querySelector(${JSON.stringify(chevron)});
+            return { h: p ? Math.round(p.getBoundingClientRect().height * 10) / 10 : 0, tf: c ? getComputedStyle(c).rotate : null };
+          })()`,
+          () => click(tab, "Domain status Pending", setup),
+          reducedMotion ? 80 : 260,
+        );
+        await eventually("panel collapsed", () => evaluate(tab.id, `Boolean(document.querySelector('${panelSel}')?.checkVisibility()) === false`));
+        if (!reducedMotion) {
+          const heights = distinctSerialized(collapseSamples.map((s) => ({ ...s, value: s.value.h })));
+          const tfs = distinctSerialized(collapseSamples.map((s) => ({ ...s, value: s.value.tf })));
+          assert(heights.length >= 3, `Panel height should animate on collapse: ${JSON.stringify(heights)}`);
+          assert(tfs.length >= 3, `Chevron rotation should animate in sync: ${JSON.stringify(tfs)}`);
+        } else {
+          assert(distinctSerialized(collapseSamples.map((s) => ({ ...s, value: s.value.h }))).length <= 2);
+        }
+        // Quick repeated toggle settles on open
+        await click(tab, "Domain status Pending", setup);
+        await delay(30);
+        await click(tab, "Domain status Pending", setup);
+        await delay(30);
+        await click(tab, "Domain status Pending", setup);
+        await eventually("quick setup toggle settles expanded", () => evaluate(tab.id,
+          `document.querySelector(${JSON.stringify(disclosure)}).getAttribute("aria-expanded") === "true" && Boolean(document.querySelector('${panelSel}')?.checkVisibility())`));
+
+        // Search, checkbox selection, and Refresh domain update in place without replaying page transition (#88)
+        await evaluate(tab.id, `(() => {
+          window.__pageNode = document.querySelector('.toolkit-page-enter');
+          window.__pageAnimCount = 0;
+          window.__pageNode.addEventListener('animationstart', () => { window.__pageAnimCount++; });
+        })()`);
+        await fill(tab, "recordSearch", "192.0.2");
+        await setRowSelected(tab, `Select A ${original.name}`, true);
+        await click(tab, "Refresh domain", setup);
+        await see(tab, "192.0.2.1", "table");
+        assert(await evaluate(tab.id, `window.__pageNode === document.querySelector('.toolkit-page-enter') && window.__pageAnimCount === 0`),
+          "Search, selection, and refresh must not replay page entrance");
+        await click(tab, "Clear search");
+
+        // Dialog fade in/out, focus containment, focus return & rapid toggle (#89) + ProxySwitch (#87)
+        const addBtnExpr = `${buttons("Add record")}[0]`;
+        await evaluate(tab.id, `${addBtnExpr}.focus()`);
+        const dlgIn = await sampleMotion(
+          tab,
+          `(() => { const d = document.querySelector('[role="dialog"]'); return d ? parseFloat(getComputedStyle(d).opacity) : null; })()`,
+          () => pressKey(tab.id, "Enter", 13),
+          reducedMotion ? 80 : 200,
+        );
+        await see(tab, "Add DNS record", '[role="dialog"]');
+        if (!reducedMotion) {
+          assert(dlgIn.some(({ value }) => value !== null && value < 1), `Dialog should fade in: ${JSON.stringify(dlgIn)}`);
+        }
+        assert.equal(dlgIn.at(-1).value, 1);
+
+        // Focus containment check (#89)
+        for (let i = 0; i < 6; i++) {
+          await pressKey(tab.id, "Tab", 9);
+          assert(await evaluate(tab.id, `document.querySelector('[role="dialog"]').contains(document.activeElement)`));
+        }
+
+        // ProxySwitch slide + cloud color + immediate label/aria-checked (#87)
+        const proxySwitch = '[role="dialog"] [role="switch"][aria-label="Proxy status"]';
+        const expectedOffCloud = appearance === "dark" ? "rgb(161, 161, 161)" : "rgb(102, 102, 102)";
+        const expectedOnCloud = appearance === "dark" ? "rgb(255, 112, 55)" : "rgb(190, 60, 4)";
+        await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)}).focus()`);
+        const switchSamples = await sampleMotion(
+          tab,
+          `(() => {
+            const s = document.querySelector(${JSON.stringify(proxySwitch)});
+            const t = s.querySelector('span > span');
+            const c = s.querySelector('svg');
+            return { x: Math.round(t.getBoundingClientRect().x * 10) / 10, fill: getComputedStyle(c.querySelector('path')).fill };
+          })()`,
+          async () => {
+            await pressKey(tab.id, " ", 32);
+            const imm = await evaluate(tab.id, `(() => {
+              const s = document.querySelector(${JSON.stringify(proxySwitch)});
+              return { checked: s.getAttribute('aria-checked'), text: s.textContent.trim() };
+            })()`);
+            assert.equal(imm.checked, "true");
+            assert.equal(imm.text, "Proxied");
+          },
+          reducedMotion ? 80 : 220,
+        );
+        assert.equal(switchSamples.at(-1).value.fill, expectedOnCloud);
+        assert(switchSamples.at(-1).value.x > switchSamples[0].value.x + 12, `Thumb must slide right: ${JSON.stringify(switchSamples)}`);
+        if (!reducedMotion) {
+          assert(distinctSerialized(switchSamples.map((s) => ({ ...s, value: s.value.x }))).length >= 3, `Thumb should slide over frames: ${JSON.stringify(switchSamples)}`);
+          assert(distinctSerialized(switchSamples.map((s) => ({ ...s, value: s.value.fill }))).length >= 3, `Cloud should ease color: ${JSON.stringify(switchSamples)}`);
+        } else {
+          assert(distinctSerialized(switchSamples.map((s) => ({ ...s, value: s.value.x }))).length <= 2);
+          assert(distinctSerialized(switchSamples.map((s) => ({ ...s, value: s.value.fill }))).length <= 2);
+        }
+        // Rapid switch toggles settle on last requested state (false)
+        await click(tab, "Proxy status", '[role="dialog"]');
+        await delay(25);
+        await click(tab, "Proxy status", '[role="dialog"]');
+        await delay(25);
+        await click(tab, "Proxy status", '[role="dialog"]');
+        await eventually("rapid switch settles off", () => evaluate(tab.id, `(() => {
+          const s = document.querySelector(${JSON.stringify(proxySwitch)});
+          return s.getAttribute('aria-checked') === 'false' && getComputedStyle(s.querySelector('svg path')).fill === ${JSON.stringify(expectedOffCloud)};
+        })()`));
+
+        // Inline error fades in & exposed immediately in AX tree (#89)
+        await send("Accessibility.enable", {}, tab.id);
+        await fill(tab, "name", "refused.example.test");
+        await fill(tab, "content", "192.0.2.50");
+        await click(tab, "Save record", '[role="dialog"]');
+        await see(tab, "denied access", '[role="dialog"] [role="alert"]');
+        const axTree = await send("Accessibility.getFullAXTree", {}, tab.id);
+        const axById = new Map(axTree.nodes.map((node) => [node.nodeId, node]));
+        const alertNodes = axTree.nodes.filter((node) => !node.ignored && node.role?.value === "alert");
+        assert(alertNodes.some((alertNode) => (alertNode.childIds ?? []).some((id) =>
+          axById.get(id)?.name?.value?.includes("denied access") || alertNode.name?.value?.includes("denied access"))),
+          "Error alert must be immediately exposed in Accessibility tree");
+
+        // Escape dismisses dialog with fade-out & returns focus to Add record (#89)
+        const dlgOut = await sampleMotion(
+          tab,
+          `(() => { const d = document.querySelector('[role="dialog"]'); return d ? parseFloat(getComputedStyle(d).opacity) : null; })()`,
+          () => pressKey(tab.id, "Escape", 27),
+          reducedMotion ? 80 : 200,
+        );
+        assert.equal(dlgOut.at(-1).value, null);
+        assert(await evaluate(tab.id, `document.activeElement === ${addBtnExpr}`));
+        if (!reducedMotion) {
+          assert(dlgOut.some(({ value }) => value !== null && value > 0 && value < 1), `Dialog should fade out: ${JSON.stringify(dlgOut)}`);
+        }
+
+        // Back to Domains for next cycle
+        await click(tab, "Back to domains");
+        await see(tab, "Domains", "h1");
+      }
+    }
+
+    // 3. Bulk shared switch vs Mixed, Inline success notice & Nameserver Copy 2s timing (#87, #89)
+    await emulateMedia(tab, { appearance: "light", reducedMotion: false });
+    await send("Target.activateTarget", { targetId: tab.targetId });
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, proxiedCname.name, "table");
+
+    // Uniform bulk proxy switch & Edit record switch (#87)
+    await click(tab, `Edit A ${original.name}`, undefined, 0);
+    await see(tab, "Edit DNS record", '[role="dialog"]');
+    const editSwitch = await sampleMotion(
+      tab,
+      `(() => {
+        const s = document.querySelector('[role="dialog"] [role="switch"][aria-label="Proxy status"]');
+        return { x: Math.round(s.querySelector('span > span').getBoundingClientRect().x * 10) / 10, fill: getComputedStyle(s.querySelector('svg path')).fill };
+      })()`,
+      () => click(tab, "Proxy status", '[role="dialog"]'),
+      220,
+    );
+    assert(distinctSerialized(editSwitch.map((s) => ({ ...s, value: s.value.x }))).length >= 3);
+    assert(distinctSerialized(editSwitch.map((s) => ({ ...s, value: s.value.fill }))).length >= 3);
+    await click(tab, "Cancel", '[role="dialog"]');
+    await eventually("edit dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
+    await setRowSelected(tab, `Select A ${original.name}`, true, 0);
+    await setRowSelected(tab, `Select A ${similar.name}`, true, 1);
+    await click(tab, "Edit 2 records");
+    const bulkSwitch = '[role="dialog"] [role="switch"][aria-label="Proxy status"]';
+    await see(tab, "DNS only", bulkSwitch);
+    const bulkSamples = await sampleMotion(
+      tab,
+      `(() => {
+        const s = document.querySelector(${JSON.stringify(bulkSwitch)});
+        return { x: Math.round(s.querySelector('span > span').getBoundingClientRect().x * 10) / 10, fill: getComputedStyle(s.querySelector('svg path')).fill };
+      })()`,
+      () => click(tab, "Proxy status", '[role="dialog"]'),
+      220,
+    );
+    await see(tab, "Proxied", bulkSwitch);
+    assert(distinctSerialized(bulkSamples.map((s) => ({ ...s, value: s.value.x }))).length >= 3);
+    assert(distinctSerialized(bulkSamples.map((s) => ({ ...s, value: s.value.fill }))).length >= 3);
+    await click(tab, "Cancel", '[role="dialog"]');
+    await eventually("bulk edit closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
+    // Mixed bulk proxy selection preserves explicit choice requirement
+    await setRowSelected(tab, `Select CNAME ${proxiedCname.name}`, true);
+    await click(tab, "Edit 3 records");
+    await see(tab, "Mixed", '[role="dialog"]');
+    assert.equal(await evaluate(tab.id, 'document.querySelector("[role=dialog] button[type=submit]").disabled'), true);
+    await clickElement(tab, '[role="dialog"] input[type="radio"]', 0);
+    await click(tab, "Save changes", '[role="dialog"]');
+    await see(tab, "Updated 2 DNS records.");
+    assert(await evaluate(tab.id, `document.querySelector('.toolkit-notice-enter[role="status"]')?.textContent.includes("Updated 2 DNS records.")`));
+
+    // Nameserver Copy button shows Copied on same button for ~2s (#89)
+    await click(tab, "Back to domains");
+    await click(tab, "motion.test");
+    await see(tab, nameservers[0], setupSelector());
+    const origin = await evaluate(tab.id, "location.origin");
+    await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
+    await click(tab, `Copy ${nameservers[0]}`, '[aria-label="Domain setup"]');
+    await see(tab, `Copied ${nameservers[0]}`, '[aria-label="Domain setup"] [role="status"]:not(button *)');
+    await delay(1400);
+    assert.equal(await evaluate(tab.id, `document.querySelector('[aria-label="Domain setup"] li button').textContent.trim()`), "Copied");
+    await eventually("Copied returns to Copy after 2s", () =>
+      evaluate(tab.id, `document.querySelector('[aria-label="Domain setup"] li button').textContent.trim() === "Copy"`));
+    await send("Browser.resetPermissions");
+
+    // Locking Vault removes protected content immediately (#88)
+    await click(tab, "Lock vault");
+    await see(tab, "Unlock your vault", "h1");
+    assert.equal(await evaluate(tab.id, 'document.body.textContent.includes("motion.test") || Boolean(document.querySelector(".toolkit-page-enter"))'), false);
+
+    console.log("Accessible motion verified across Popup, Vault, and Dashboard in Light/Dark and reduced motion for hover/focus, ProxySwitch, DomainSetup, navigation/lock, and dialogs/menus/notices/copy");
+  } finally {
+    zoneRecords.set(zoneA.id, [original, similar, caa]);
+    const idx = onboardedZones.findIndex(({ id }) => id === "zone-motion.test");
+    if (idx >= 0) onboardedZones.splice(idx, 1);
+    zoneRecords.delete("zone-motion.test");
+    await send("Target.closeTarget", { targetId: popup.targetId }).catch(() => {});
+    await send("Target.closeTarget", { targetId: tab.targetId }).catch(() => {});
+  }
+
+  function setupSelector() {
+    return '[aria-label="Domain setup"]';
+  }
 }
 
 async function exerciseDnsCacheAndRefresh(output, url) {
@@ -4172,8 +4699,9 @@ try {
   const replaceRestoreOnly = process.argv.includes("--replace-restore");
   const passwordOnly = process.argv.includes("--vault-password");
   const dnsCacheOnly = process.argv.includes("--dns-cache");
+  const motionOnly = process.argv.includes("--motion");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
-  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly;
+  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly;
   for (const method of runAll ? ['mouse', 'keyboard'] : []) {
     const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
     if (options) {
@@ -4284,6 +4812,7 @@ try {
     if (runAll || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
   }
   if (runAll || dnsCacheOnly) await exerciseDnsCacheAndRefresh(output, dashboardUrl);
+  if (runAll || motionOnly) await exerciseAccessibleMotion(output, dashboardUrl, popupUrl);
   if (runAll || passwordOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
 } finally {
   await chrome.close();

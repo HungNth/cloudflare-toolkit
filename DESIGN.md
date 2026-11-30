@@ -39,6 +39,7 @@ colors:
     borderStrongOklch: 'oklch(87% 0 0)'
     link: '#be3c04'
     linkOklch: 'oklch(55.05% 0.178 37.3)'
+    linkHover: '#9a2f03'
     info: '#0050b5'
     infoOklch: 'oklch(45.6% 0.174 258.7)'
     infoMuted: '#eff4fd'
@@ -81,6 +82,7 @@ colors:
     borderStrongOklch: 'oklch(37.1% 0 0)'
     link: '#ff7037'
     linkOklch: 'oklch(71.1% 0.188 40.4)'
+    linkHover: '#ff8f61'
     info: '#79b1f9'
     infoOklch: 'oklch(75.1% 0.120 255.2)'
     infoMuted: '#09111e'
@@ -302,7 +304,7 @@ Brand & Action
 - `primaryHover` `#ff7037` (`oklch(71.1% 0.188 40.4)`): bright orange hover state for primary actions.
 - `primaryPressed` `#d63c01`: active/pressed state for primary buttons.
 - `primaryForeground` `#fffbf5` (`oklch(99% 0.009 78.3)`): warm white label on orange CTAs (matching live Docs without black button borders).
-- `link`: `#be3c04` (`oklch(55.05% 0.178 37.3)`) in Light mode and `#ff7037` (`oklch(71.1% 0.188 40.4)`) in Dark mode so links and `Proxied` indicators maintain `>= 4.5:1` contrast against both `card` and `accent` surfaces.
+- `link`: `#be3c04` (`oklch(55.05% 0.178 37.3)`) in Light mode and `#ff7037` (`oklch(71.1% 0.188 40.4)`) in Dark mode (`linkHover` `#9a2f03` Light / `#ff8f61` Dark) so links and `Proxied` indicators maintain `>= 4.5:1` contrast against both `card` and `accent` surfaces.
 
 Surfaces & Borders
 
@@ -346,6 +348,16 @@ Bundle `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` lo
 - **Sidebar Navigation**: Uppercase `11px` muted `WORKSPACE` section label (`opacity` / muted-foreground keeping AA legibility), `36px` borderless `8px`-radius links with `accent` background and semibold ink on the active item (`aria-current="page"`), and `Lock vault` separated below by a horizontal divider.
 - **Tables**: `12px`-radius `card` wrapper with `border`, `muted` `13px` semibold `<thead>`, `divide-y` rows, and alternating `accent` row striping applied to even rows when a table contains 5 or more rows.
 - **Alerts & Banners**: Use semantic `dangerMuted` background with `danger` text and subtle border for errors, and `muted` background with `border` for status/bulk action bars.
+
+**Motion**
+
+Use the same short transitions in the popup, Vault screens, and Toolkit dashboard in both themes. Buttons, links, and menu items ease into their hover colors. Keyboard focus indicators appear immediately. When the system requests reduced motion, show the final state of every interaction immediately.
+
+In the add, edit, and bulk edit record dialogs, slide the Proxy status switch thumb for about 150 ms and transition the cloud between gray and orange. Update the label and accessible switch state as soon as the user toggles it. When the user expands or collapses the Domain status card, animate the setup guidance to its new height over about 180 ms and rotate the chevron in sync.
+
+On dashboard navigation, fade in the incoming page content over about 150 ms. Keep the header and sidebar steady. Record searches, checkbox selections, and data refreshes update the current table in place. Locking the Vault removes protected content immediately.
+
+Fade dialogs and menus in and out briefly. Show inline notices where the action took place and fade them in when they appear. Announce errors immediately to screen readers. Nameserver copy feedback stays on the button and follows the existing two-second timing.
 
 **Do's and Don'ts**
 

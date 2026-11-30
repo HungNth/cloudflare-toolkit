@@ -44,10 +44,12 @@ export function VaultScreen({ create }: { create: boolean }) {
               disabled={busy} onClick={() => setRestoring(true)}>Restore from backup</Button>
           : <Button className="justify-self-start" type="button" variant="link" onClick={() => setReset(true)}>Forgot password?</Button>}
       </section>
-      {restoring && <RestoreBackupForm description="Choose a Toolkit backup and enter the Vault password used to export it. Use that password to unlock this Vault after restore."
-        restore={restoreNewVault} dismiss={() => setRestoring(false)} finalFocus={restoreButton} />}
-      {reset && <Confirm title="Clear this vault?" description="This removes all saved connections from this device. You will need your API tokens to add them again."
-        actionLabel="Clear vault" dismiss={() => setReset(false)} confirm={resetVault} />}
+      <RestoreBackupForm open={restoring}
+        description="Choose a Toolkit backup and enter the Vault password used to export it. Use that password to unlock this Vault after restore."
+        restore={restoreNewVault} dismiss={() => setRestoring(false)} finalFocus={restoreButton} />
+      <Confirm open={reset} title="Clear this vault?"
+        description="This removes all saved connections from this device. You will need your API tokens to add them again."
+        actionLabel="Clear vault" dismiss={() => setReset(false)} confirm={resetVault} />
     </main>
   );
 }

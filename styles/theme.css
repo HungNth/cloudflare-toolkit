@@ -21,6 +21,7 @@
   --border-strong: light-dark(#d4d4d4, #404040);
   --control: light-dark(#8c8c8c, #737373);
   --link: light-dark(#be3c04, #ff7037);
+  --link-hover: light-dark(#9a2f03, #ff8f61);
   --success: light-dark(#006121, #69ba7c);
   --warning: light-dark(#944500, #dcaf61);
   --destructive: light-dark(#a9131f, #f07f77);
@@ -64,8 +65,56 @@ body {
   --color-destructive-muted: var(--destructive-muted);
   --color-destructive-action: var(--destructive-action);
   --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-ring: var(--ring);
   --radius-lg: var(--radius);
+}
+
+@layer utilities {
+  .toolkit-hover {
+    transition-property: color, background-color, border-color;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .toolkit-overlay {
+    transition-property: opacity;
+    transition-duration: 120ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .toolkit-overlay:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+
+  .toolkit-overlay[data-closed] {
+    pointer-events: none;
+  }
+}
+
+@keyframes toolkit-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.toolkit-page-enter {
+  animation: toolkit-fade-in 150ms ease-out both;
+}
+
+.toolkit-notice-enter {
+  animation: toolkit-fade-in 150ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolkit-hover,
+  .toolkit-overlay {
+    transition: none;
+  }
+
+  .toolkit-page-enter,
+  .toolkit-notice-enter {
+    animation: none;
+  }
 }

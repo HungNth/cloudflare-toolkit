@@ -7,7 +7,7 @@ import { isDomainSort, readDomainSort, writeDomainSort, type DomainSort } from "
 import { type Theme } from "@/lib/theme";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "./controls";
 import { dashboardHref, type DashboardRoute, type NavigateDashboard } from "./dashboard-navigation";
 import { createDnsRecordCache, type DnsRecordCache } from "./dns-record-cache";
 import {
@@ -179,6 +179,12 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
   }
   const openDomain = zone ? domains.find((domain) => domain.zone.id === zone.id) : undefined;
   const chosenDomain = domains.find(({ zone }) => zone.id === choose);
+  const chooseDialog = useDialogState(chosenDomain);
+  const connectionDialog = useDialogState(form);
+  const removeDialog = useDialogState(remove);
+  const destinationKey = route.page === "records"
+    ? `records:${route.zoneId}:${route.connectionId}:${openRevision}`
+    : route.page;
   const loading = connections.some(({ id }) => !results[id]);
   const destinations = domainDestinations(connections, results);
 
@@ -235,7 +241,7 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
     <div className="w-full md:grid md:min-h-[calc(100dvh-3.5rem)] md:grid-cols-[14rem_minmax(0,1fr)]">
       <DashboardNavigation view={view} navigate={navigatePage} sessionId={sessionId} />
       <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="mx-auto w-full max-w-screen-2xl">
+        <div key={destinationKey} className="toolkit-page-enter mx-auto w-full max-w-screen-2xl">
           {connection && zone && !unavailable ? (
             <Records key={`${zone.id}:${connection.id}:${openRevision}`} zone={zone}
               accountLabel={openDomain?.accountLabel ?? zone.account.name}
@@ -283,31 +289,33 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
           )}
         </div>
       </main>
-      {chosenDomain && (
-        <ChooseConnection domain={chosenDomain} loading={loading}
-          select={(id) => open(chosenDomain.zone, id)} dismiss={() => setChoose(undefined)} />
-      )}
-      {addingDomain !== undefined && (
-        <AddDomainForm sessionId={sessionId} destinations={destinations} dismiss={() => setAddingDomain(undefined)}
-          refresh={() => { setAddingDomain(undefined); reload(); }}
-          created={(zone, connectionId) => {
-            if (addingDomain !== navigationRevision.current) {
-              reload({ keepResults: true });
-              return;
-            }
-            includeCreated(connectionId, zone);
-            setAddingDomain(undefined);
-            open(zone, connectionId);
-          }} />
-      )}
-      {form && <ConnectionForm sessionId={sessionId} connection={form.connection} dismiss={() => setForm(undefined)} />}
-      {remove && (
-        <Confirm title="Remove connection?" description={`Remove the saved token for ${remove.email} from this device.`}
-          actionLabel="Remove connection" dismiss={() => setRemove(undefined)} confirm={async () => {
-            await removeConnection(sessionId, remove.id);
-            setRemove(undefined);
-          }} />
-      )}
+      <ChooseConnection open={chooseDialog.open} domain={chooseDialog.value} loading={loading}
+        select={(id) => {
+          if (chooseDialog.value) open(chooseDialog.value.zone, id);
+        }}
+        dismiss={() => setChoose(undefined)} onOpenChangeComplete={chooseDialog.onOpenChangeComplete} />
+      <AddDomainForm open={addingDomain !== undefined} sessionId={sessionId} destinations={destinations}
+        dismiss={() => setAddingDomain(undefined)}
+        refresh={() => { setAddingDomain(undefined); reload(); }}
+        created={(zone, connectionId) => {
+          if (addingDomain !== navigationRevision.current) {
+            reload({ keepResults: true });
+            return;
+          }
+          includeCreated(connectionId, zone);
+          setAddingDomain(undefined);
+          open(zone, connectionId);
+        }} />
+      <ConnectionForm open={connectionDialog.open} sessionId={sessionId} connection={connectionDialog.value?.connection}
+        dismiss={() => setForm(undefined)} onOpenChangeComplete={connectionDialog.onOpenChangeComplete} />
+      <Confirm open={removeDialog.open} title="Remove connection?"
+        description={removeDialog.value ? `Remove the saved token for ${removeDialog.value.email} from this device.` : ""}
+        actionLabel="Remove connection" dismiss={() => setRemove(undefined)}
+        onOpenChangeComplete={removeDialog.onOpenChangeComplete} confirm={async () => {
+          if (!removeDialog.value) return;
+          await removeConnection(sessionId, removeDialog.value.id);
+          setRemove(undefined);
+        }} />
     </div>
   );
 }
@@ -325,7 +333,7 @@ function DashboardNavigation({ view, navigate, sessionId }: {
         {dashboardPages.map(([page, label]) => (
           <a key={page} href={dashboardHref({ page })} aria-current={view === page ? "page" : undefined}
             className={cn(
-              "flex min-h-9 items-center rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+              "toolkit-hover flex min-h-9 items-center rounded-lg px-3 text-[13px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
               view === page
                 ? "bg-accent font-semibold text-foreground"
                 : "font-medium text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -375,24 +383,30 @@ function DashboardCatalog({ view, canAddDomain, notice, hasConnections, addConne
   );
 }
 
-function ChooseConnection({ domain, loading, select, dismiss }: {
-  domain: Domain;
+function ChooseConnection({ open, domain, loading, select, dismiss, onOpenChangeComplete }: {
+  open: boolean;
+  domain?: Domain;
   loading: boolean;
   select: (id: string) => void;
   dismiss: () => void;
+  onOpenChangeComplete?: (open: boolean) => void;
 }) {
   return (
-    <Modal title="Choose a connection" description={`${domain.zone.name} · ${domain.accountLabel}`} dismiss={dismiss}>
-      <ul className="grid gap-2">
-        {domain.connections.map(({ id, email }, index) => (
-          <li key={id}>
-            <Button type="button" variant="outline" className="w-full wrap-anywhere" disabled={loading}
-              onClick={() => select(id)}>
-              {email}{domain.connections.filter((connection) => connection.email === email).length > 1 && ` · Connection ${index + 1}`}
-            </Button>
-          </li>
-        ))}
-      </ul>
+    <Modal open={open} title="Choose a connection"
+      description={domain ? `${domain.zone.name} · ${domain.accountLabel}` : ""}
+      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete}>
+      {domain && (
+        <ul className="grid gap-2">
+          {domain.connections.map(({ id, email }, index) => (
+            <li key={id}>
+              <Button type="button" variant="outline" className="w-full wrap-anywhere" disabled={loading}
+                onClick={() => select(id)}>
+                {email}{domain.connections.filter((connection) => connection.email === email).length > 1 && ` · Connection ${index + 1}`}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <Button type="button" variant="ghost" onClick={dismiss}>Cancel</Button>
     </Modal>
   );
@@ -501,7 +515,7 @@ function ConnectionList({ connections, results, replace, remove }: {
               <p className="wrap-anywhere font-medium">{connection.email}</p>
               <p className="text-sm text-muted-foreground">{connection.accountToken ? "Account API Token" : "User API Token"}</p>
               {result && "error" in result
-                ? <p role="alert" className="mt-1 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">{result.error}</p>
+                ? <p role="alert" className="toolkit-notice-enter mt-1 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">{result.error}</p>
                 : <p className="text-sm text-muted-foreground">{result ? `${result.zones.length} domains` : "Checking access…"}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -525,7 +539,23 @@ function detectTokenType(token: string): TokenType | undefined {
   return undefined;
 }
 
-function ConnectionForm({ sessionId, connection, dismiss }: {
+function ConnectionForm({ open, sessionId, connection, dismiss, onOpenChangeComplete }: {
+  open: boolean;
+  sessionId: string;
+  connection?: Connection;
+  dismiss: () => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+}) {
+  return (
+    <Modal open={open} title={connection ? "Replace API token" : "Add Cloudflare connection"}
+      description="Use a scoped token with Zone Read to list domains. DNS Read or DNS Edit controls access to DNS records."
+      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete}>
+      <ConnectionFormBody sessionId={sessionId} connection={connection} dismiss={dismiss} />
+    </Modal>
+  );
+}
+
+function ConnectionFormBody({ sessionId, connection, dismiss }: {
   sessionId: string;
   connection?: Connection;
   dismiss: () => void;
@@ -535,41 +565,37 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
   );
   const { busy, error, run } = useAction();
   return (
-    <Modal title={connection ? "Replace API token" : "Add Cloudflare connection"}
-      description="Use a scoped token with Zone Read to list domains. DNS Read or DNS Edit controls access to DNS records."
-      dismiss={dismiss} busy={busy}>
-      <form className="grid gap-4" onSubmit={(event) => {
-        const data = formData(event);
-        void run(async () => {
-          const token = String(data.get("token")).trim();
-          if (!token) throw new Error("Enter an API token.");
-          const email = connection?.email ?? String(data.get("email")).trim();
-          const resolvedType = detectTokenType(token) ?? tokenType;
-          await storeConnection(sessionId, {
-            email, token, accountToken: resolvedType === "account",
-          }, connection?.id);
-          dismiss();
-        });
-      }}>
-        {connection
-          ? <p className="wrap-anywhere text-sm font-medium">{connection.email}</p>
-          : <Field label="Management email" name="email" type="email" autoComplete="off" required />}
-        <SelectField label="Token type" name="tokenType" value={tokenType}
-          onChange={(event) => setTokenType(event.target.value === "account" ? "account" : "user")}>
-          <option value="account">Account API Token</option>
-          <option value="user">User API Token</option>
-        </SelectField>
-        <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required
-          onChange={(event) => {
-            const detected = detectTokenType(event.currentTarget.value);
-            if (detected) setTokenType(detected);
-          }} />
-        {error && <ErrorMessage message={error} />}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-          <Button type="submit" disabled={busy}>{connection ? "Replace token" : "Save connection"}</Button>
-        </div>
-      </form>
-    </Modal>
+    <form className="grid gap-4" onSubmit={(event) => {
+      const data = formData(event);
+      void run(async () => {
+        const token = String(data.get("token")).trim();
+        if (!token) throw new Error("Enter an API token.");
+        const email = connection?.email ?? String(data.get("email")).trim();
+        const resolvedType = detectTokenType(token) ?? tokenType;
+        await storeConnection(sessionId, {
+          email, token, accountToken: resolvedType === "account",
+        }, connection?.id);
+        dismiss();
+      });
+    }}>
+      {connection
+        ? <p className="wrap-anywhere text-sm font-medium">{connection.email}</p>
+        : <Field label="Management email" name="email" type="email" autoComplete="off" required />}
+      <SelectField label="Token type" name="tokenType" value={tokenType}
+        onChange={(event) => setTokenType(event.target.value === "account" ? "account" : "user")}>
+        <option value="account">Account API Token</option>
+        <option value="user">User API Token</option>
+      </SelectField>
+      <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required
+        onChange={(event) => {
+          const detected = detectTokenType(event.currentTarget.value);
+          if (detected) setTokenType(detected);
+        }} />
+      {error && <ErrorMessage message={error} />}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+        <Button type="submit" disabled={busy}>{connection ? "Replace token" : "Save connection"}</Button>
+      </div>
+    </form>
   );
 }
