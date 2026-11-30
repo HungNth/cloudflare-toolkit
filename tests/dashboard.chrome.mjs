@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createDecipheriv, pbkdf2Sync } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -2039,6 +2040,78 @@ async function exerciseSettingsNavigation(tab) {
   console.log("Settings navigation: ordered links, reload, Back and Forward");
 }
 
+async function downloadToolkitBackup(tab, directory, sourcePassword = password) {
+  const path = resolve(directory, "cloudflare-toolkit-backup.json");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: directory });
+  await click(tab, "Export backup");
+  await eventually("a fresh password prompt", () => evaluate(tab.id,
+    'document.querySelector(\'[role="dialog"] input[type="password"]\')?.value === ""'));
+  await fill(tab, "password", sourcePassword);
+  await click(tab, "Download backup", '[role="dialog"]');
+  await eventually("encrypted Toolkit backup download", () => existsSync(path));
+  await eventually("backup dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  return path;
+}
+
+async function exerciseBackupExport(tab) {
+  const directory = resolve(profile, "backup-rejected-downloads");
+  const beforeWrites = writes().length;
+  mkdirSync(directory);
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: directory });
+  await selectOption(tab, "sort", "email");
+  await click(tab, "Settings");
+  await selectOption(tab, "theme", "dark");
+  await click(tab, "Export backup");
+  await fill(tab, "password", "incorrect vault password");
+  await click(tab, "Download backup", '[role="dialog"]');
+  await see(tab, "Incorrect vault password.", '[role="dialog"] [role="alert"]');
+  assert.deepEqual(readdirSync(directory), []);
+  await click(tab, "Cancel", '[role="dialog"]');
+  await eventually("backup cancelled", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  await eventually("focus returned to Export backup", () => evaluate(tab.id, 'document.activeElement?.textContent.trim() === "Export backup"'));
+  assert.deepEqual(readdirSync(directory), []);
+
+  const path = await downloadToolkitBackup(tab, resolve(profile, "backup-downloads"));
+  const contents = readFileSync(path, "utf8");
+  for (const value of [firstToken, secondToken, firstEmail, secondEmail, password]) {
+    assert(!contents.includes(value), "The backup exposed a fixture secret in plaintext");
+  }
+  const envelope = JSON.parse(contents);
+  assert.deepEqual(Object.keys(envelope).sort(), ["ciphertext", "format", "iv", "salt", "version"]);
+  assert.equal(envelope.format, "cloudflare-toolkit-backup");
+  assert.equal(envelope.version, 1);
+  const salt = Buffer.from(envelope.salt, "base64");
+  const iv = Buffer.from(envelope.iv, "base64");
+  assert.equal(salt.length, 16);
+  assert.equal(iv.length, 12);
+  const ciphertext = Buffer.from(envelope.ciphertext, "base64");
+  const key = pbkdf2Sync(password, salt, 600_000, 32, "sha256");
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(ciphertext.subarray(-16));
+  const payload = JSON.parse(Buffer.concat([decipher.update(ciphertext.subarray(0, -16)), decipher.final()]));
+  assert.deepEqual(Object.keys(payload).sort(), ["connections", "domainSort", "theme"]);
+  assert.equal(payload.theme, "dark");
+  assert.equal(payload.domainSort, "email");
+  assert.deepEqual(payload.connections.map(({ id, ...connection }) => {
+    assert.match(id, /^[\da-f-]{36}$/);
+    return connection;
+  }), [
+    { email: firstEmail, token: firstToken, accountToken: false },
+    { email: secondEmail, token: secondToken, accountToken: true },
+  ]);
+  assert.notEqual(payload.connections[0].id, payload.connections[1].id);
+
+  const secondPath = await downloadToolkitBackup(tab, resolve(profile, "backup-second-downloads"));
+  const second = JSON.parse(readFileSync(secondPath, "utf8"));
+  assert.notEqual(second.salt, envelope.salt);
+  assert.notEqual(second.iv, envelope.iv);
+  assert.equal(writes().length, beforeWrites);
+  await selectOption(tab, "theme", "system");
+  await click(tab, "Domains");
+  await selectOption(tab, "sort", "name");
+  console.log("Toolkit backup export verifies the password, downloads encrypted connections and preferences, and makes no DNS changes");
+}
+
 async function emulateAppearance(tab, appearance) {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: appearance }] }, tab.id);
   await eventually(`system appearance is ${appearance}`, () => evaluate(tab.id,
@@ -2515,6 +2588,9 @@ async function exerciseDashboard(output, url, popupUrl) {
   await click(first, "Connections");
   await see(first, "User API Token");
   await see(first, "Account API Token");
+  await click(first, "Domains");
+  await exerciseBackupExport(first);
+  await click(first, "Connections");
   discoverMore = true;
   await click(first, "Refresh domains");
   await click(first, "Domains");

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { isCloudflareAccessDenied, listZones, type Zone } from "@/lib/cloudflare";
+import { isDomainSort, readDomainSort, writeDomainSort, type DomainSort } from "@/lib/preferences";
 import { type Theme } from "@/lib/theme";
 import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
 
@@ -11,14 +12,10 @@ import {
   accountFilterOptions,
   type Domain,
   type DomainFilters,
-  type DomainSort,
   emailFilterOptions,
   filterDomains,
   groupDomains,
-  isDomainSort,
-  readDomainSort,
   sortDomains,
-  writeDomainSort,
   type ZoneResult,
 } from "./domain-catalog";
 import { AddDomainForm } from "./domain-onboarding";
@@ -213,7 +210,7 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
               </>
             ) : <p role="status">Loading domain…</p>}
           </section>
-        ) : view === "settings" ? <Settings theme={theme} /> : (
+        ) : view === "settings" ? <Settings theme={theme} sessionId={sessionId} /> : (
           <DashboardCatalog view={view} canAddDomain={destinations.length > 0} notice={unavailable ?? catalogNotice}
             hasConnections={connections.length > 0} addConnection={() => setForm({})}
             addDomain={() => setAddingDomain(navigationRevision.current)}

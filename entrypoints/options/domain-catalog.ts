@@ -1,6 +1,5 @@
-import { browser } from "wxt/browser";
-
 import { type Zone } from "@/lib/cloudflare";
+import { type DomainSort } from "@/lib/preferences";
 import { type Connection } from "@/lib/vault";
 
 export interface Domain {
@@ -9,35 +8,11 @@ export interface Domain {
   connections: Connection[];
 }
 
-export type DomainSort = "name" | "account" | "email";
 export interface DomainFilters {
   accountId: string;
   email: string;
 }
 export type ZoneResult = { zones: Zone[] } | { error: string; accessDenied: boolean };
-
-const domainSortKey = "toolkitDomainSort";
-
-export function isDomainSort(value: unknown): value is DomainSort {
-  return value === "name" || value === "account" || value === "email";
-}
-
-export async function readDomainSort(): Promise<DomainSort> {
-  try {
-    const stored = (await browser.storage.local.get(domainSortKey))[domainSortKey];
-    return isDomainSort(stored) ? stored : "name";
-  } catch {
-    return "name";
-  }
-}
-
-export async function writeDomainSort(sort: DomainSort): Promise<void> {
-  try {
-    await browser.storage.local.set({ [domainSortKey]: sort });
-  } catch {
-    // Ignore storage write errors so sorting in the open view continues working.
-  }
-}
 
 function compareText(a: string, b: string) {
   return a.localeCompare(b, undefined, { sensitivity: "base" }) || a.localeCompare(b);
