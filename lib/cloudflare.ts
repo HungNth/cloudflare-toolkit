@@ -131,6 +131,28 @@ export function isCloudflareAccessDenied(error: unknown) {
   return error instanceof CloudflareError && deniedAccess(error.status, error.codes);
 }
 
+export function isCloudflareZoneUnavailable(error: unknown) {
+  return (
+    isCloudflareAccessDenied(error) ||
+    (error instanceof CloudflareError && (error.status === 404 || error.codes.includes(7003) || error.codes.includes(1001)))
+  );
+}
+
+export function isCloudflareTokenRejected(error: unknown) {
+  return (
+    error instanceof CloudflareError &&
+    (error.status === 401 || error.codes.some((code) => [6003, 6111, 9109].includes(code)))
+  );
+}
+
+export function isCloudflareWriteUnconfirmed(error: unknown) {
+  return (
+    error instanceof DnsBatchUnconfirmed ||
+    error instanceof DnsImportUnconfirmed ||
+    (error instanceof CloudflareError && isUnconfirmed(error.status, error.codes))
+  );
+}
+
 function diagnosticMessages(diagnostics?: CloudflareDiagnostic[]) {
   return Array.isArray(diagnostics)
     ? diagnostics.map((item) => (typeof item?.message === "string" ? item.message : "")).filter(Boolean)
@@ -174,6 +196,16 @@ async function list<T extends { id: string }>(path: string, access: CloudflareAc
 
 export function listZones(access: CloudflareAccess) {
   return list<Zone>("/zones", access);
+}
+
+export async function getZone(zoneId: string, access: CloudflareAccess): Promise<Zone> {
+  const { result } = await access((token, signal) =>
+    request<Zone>(`/zones/${encodeURIComponent(zoneId)}`, token, signal),
+  );
+  if (!result || result.id !== zoneId || typeof result.name !== "string" || typeof result.account?.id !== "string") {
+    throw new Error("Cloudflare returned an invalid domain.");
+  }
+  return result;
 }
 
 async function verifyAccountToken(accountId: string, access: CloudflareAccess) {
@@ -302,7 +334,7 @@ export async function saveRecord(zoneId: string, access: CloudflareAccess, field
     fields,
   ));
   if (!result || typeof result.id !== "string" || (recordId && recordId !== result.id)) {
-    throw new Error("Cloudflare did not return the saved record. Reopen this domain before retrying.");
+    throw new CloudflareError("Cloudflare did not return the saved record. Reopen this domain before retrying.", 200);
   }
   return result;
 }

@@ -144,6 +144,9 @@ const denied = new Set();
 let delayOverlap = false;
 let navigationZoneResponse;
 const zoneDiscovery = new Map();
+let zoneDetailResponse;
+let recordReadHandler;
+let recordWriteOverride;
 let batchFailure = null;
 let exportFailure = false;
 const zoneFile = Buffer.from([
@@ -185,9 +188,12 @@ async function cloudflare(request) {
   const token = Object.entries(headers).find(([name]) => name.toLowerCase() === "authorization")?.[1].replace(/^Bearer /, "");
   const { pathname, searchParams } = new URL(url);
   const page = Number(searchParams.get("page") ?? 1);
-  if (pathname === importPath) {
+  if (pathname.endsWith("/dns_records/import")) {
     assert.equal(method, "POST");
-    assert.equal(token, bureauToken);
+    const importMatch = pathname.match(/^\/client\/v4\/zones\/([^/]+)\/dns_records\/import$/);
+    const zoneId = importMatch?.[1];
+    if (pathname === importPath) assert.equal(token, bureauToken);
+    else assert(zoneId && token !== firstToken && [secondToken, replacementToken, bureauToken, emptyToken].includes(token), pathname);
     const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === "content-type")?.[1];
     assert.match(contentType, /^multipart\/form-data; boundary=/i);
     const payload = request.postDataEntries?.length
@@ -203,9 +209,10 @@ async function cloudflare(request) {
     const failure = importFailure;
     importFailure = undefined;
     if (failure) return failure;
-    const records = zoneRecords.get("zone-example.co.uk");
+    const records = zoneRecords.get(zoneId);
     if (form.get("proxied") === "true") {
-      records.push({ ...original, id: "imported", name: "imported.example.co.uk", content: "192.0.2.77" });
+      const name = pathname === importPath ? "imported.example.co.uk" : `imported.${zoneId}`;
+      records.push({ ...original, id: pathname === importPath ? "imported" : `imported-${zoneId}`, name, content: "192.0.2.77" });
       return { result: { total_records_parsed: 2, recs_added: 1 } };
     }
     return {
@@ -223,6 +230,17 @@ async function cloudflare(request) {
       ? { result: { id: "account-token-id", status: "active" } }
       : { status: 403 };
   }
+  const knownTokens = [firstToken, secondToken, replacementToken, bureauToken, emptyToken, catalogTokenZ, catalogTokenA];
+  function tokenZonePages(tokenValue) {
+    return tokenValue === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
+      : tokenValue === bureauToken ? [[zoneB, ...onboardedZones.filter(({ account }) => account.id === zoneB.account.id)]]
+      : tokenValue === emptyToken ? [onboardedZones.filter(({ account }) => account.id === emptyAccount.id)]
+      : tokenValue === catalogTokenZ ? [[zoneAardvark, zonePrefix]]
+      : tokenValue === catalogTokenA ? [[zoneAcmeCollision, zonePrefix, zoneSubstring]]
+      : tokenValue === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]])
+      : tokenValue === replacementToken ? [[zoneA]]
+      : [];
+  }
   if (pathname === "/client/v4/zones") {
     if (method === "POST") {
       const account = token === bureauToken ? zoneB.account : token === emptyToken ? emptyAccount : null;
@@ -238,18 +256,24 @@ async function cloudflare(request) {
     }
     const respond = zoneDiscovery.get(token);
     if (respond) return respond();
-    const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
-      : token === bureauToken ? [[zoneB, ...onboardedZones.filter(({account}) => account.id === zoneB.account.id)]]
-      : token === emptyToken ? [onboardedZones.filter(({account}) => account.id === emptyAccount.id)]
-      : token === catalogTokenZ ? [[zoneAardvark, zonePrefix]]
-      : token === catalogTokenA ? [[zoneAcmeCollision, zonePrefix, zoneSubstring]]
-      : token === secondToken ? (discoverMore ? [[zoneA], [discoveredZone]] : [[zoneA]])
-      : token === replacementToken ? [[zoneA]]
-      : [];
+    const pages = tokenZonePages(token);
     return { result: pages[page - 1] ?? [], total: pages.length };
   }
 
-  const knownTokens = [firstToken, secondToken, replacementToken, bureauToken, emptyToken, catalogTokenZ, catalogTokenA];
+  const zoneMatch = pathname.match(/^\/client\/v4\/zones\/([^/]+)$/);
+  if (zoneMatch) {
+    assert.equal(method, "GET");
+    const [, zoneId] = zoneMatch;
+    if (zoneDetailResponse) {
+      const override = await zoneDetailResponse({ zoneId, token, method, pathname });
+      if (override) return override;
+    }
+    if (!knownTokens.includes(token)) return { status: 403 };
+    const found = tokenZonePages(token).flat().find(({ id }) => id === zoneId);
+    if (!found) return { status: 404, code: 7003 };
+    return { result: found };
+  }
+
   function zoneForbidden(zoneId) {
     if (!knownTokens.includes(token)) return true;
     if (token === bureauToken && zoneId !== zoneB.id && !onboardedZones.some(({ id }) => id === zoneId)) return true;
@@ -305,7 +329,15 @@ async function cloudflare(request) {
   }
   const records = zoneRecords.get(zoneId);
   assert(records, zoneId);
+  if (method === "GET" && recordReadHandler) {
+    const custom = await recordReadHandler({ zoneId, token, page, records });
+    if (custom) return custom;
+  }
   if (method === "GET") return { result: records.slice((page - 1) * 2, page * 2), total: Math.ceil(records.length / 2) };
+  if (recordWriteOverride) {
+    const override = await recordWriteOverride({ zoneId, recordId, method, token, body });
+    if (override) return override;
+  }
   if (token === firstToken || body?.name === "refused.example.test") return { status: 403 };
   if (method === "POST") {
     const record = { ...body, id: `created-${body.type}`, comment: "preserve via PATCH" };
@@ -876,6 +908,7 @@ async function exerciseCompactRecords(tab) {
   await see(tab, "Domains", "h1");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
+  await click(tab, "Refresh domain", '[aria-label="Domain setup"]');
   await see(tab, "SRV", "table");
   const records1440 = await measureDashboardFrame(tab, "DNS Records", 1440);
   const records1920 = await measureDashboardFrame(tab, "DNS Records", 1920);
@@ -1068,7 +1101,8 @@ async function exerciseBulkProxy(tab) {
   await click(tab, "Back to domains");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
-  await see(tab, "SRV", "table");
+  await click(tab, "Refresh domain", '[aria-label="Domain setup"]');
+  await see(tab, unproxiableA.name, "table");
   const striped = await evaluate(tab.id, `(() => {
     const rows = [...document.querySelectorAll("tbody tr")];
     const evenStatus = rows[1].querySelector("td:nth-last-child(2) span");
@@ -1344,6 +1378,7 @@ async function exerciseRecordSearch(tab) {
   await click(tab, "Back to domains");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
+  await click(tab, "Refresh domain", '[aria-label="Domain setup"]');
   await see(tab, txt.name, "table");
   const rowNames = () => evaluate(tab.id, '[...document.querySelectorAll("table tbody tr")].map(row => row.cells[2].textContent)');
   const allNames = [a.name, proxiedCname.name, certificate.name, txt.name];
@@ -1941,22 +1976,23 @@ async function exerciseDomainCreation(tab, url) {
   assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), nameservers[1]);
   await send("Browser.resetPermissions");
   console.log("Compact nameserver buttons keep their width and focus, copy exact values, reset, and show delayed clipboard rejection while setup is closed");
-  await click(tab, "Refresh domains", setup);
-  await see(tab, "Refresh domains", setup);
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Refresh domain", setup);
   await expectSetup(false, "Pending");
-  zoneDiscovery.set(bureauToken, () => ({ networkError: true }));
-  await click(tab, "Refresh domains", setup);
+  zoneDetailResponse = () => ({ networkError: true });
+  await click(tab, "Refresh domain", setup);
   await see(tab, "Could not reach Cloudflare", `${setup} [role="alert"]`);
   await expectSetup(false, "Pending");
-  zoneDiscovery.delete(bureauToken);
+  zoneDetailResponse = undefined;
   await click(tab, "Domain status Pending", setup);
   await expectSetup(true, "Pending", true);
   assert.deepEqual(await readCopyButtons(), initialCopyButtons);
-  await click(tab, "Retry", setup);
-  await see(tab, "Refresh domains", setup);
+  await click(tab, "Refresh domain", setup);
+  await eventually("domain refresh error cleared", () => evaluate(tab.id,
+    `!document.querySelector('${setup} button:disabled') && !document.querySelector('${setup} [role="alert"]')?.textContent.includes("Could not reach Cloudflare")`));
   await expectSetup(true, "Pending");
   onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
-  await click(tab, "Refresh domains", setup);
+  await click(tab, "Refresh domain", setup);
   await see(tab, "Active", setup);
   await expectSetup(false, "Active");
   assert(await copyErrorVisible());
@@ -1969,8 +2005,8 @@ async function exerciseDomainCreation(tab, url) {
   await evaluate(tab.id, `document.querySelector('${disclosure}').focus()`);
   await pressKey(tab.id, "Enter", 13);
   await expectSetup(true, "Active");
-  await click(tab, "Refresh domains", setup);
-  await see(tab, "Refresh domains", setup);
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Refresh domain", setup);
   await expectSetup(true, "Active");
   await click(tab, "Back to domains");
   await click(tab, "example.co.uk");
@@ -1980,7 +2016,7 @@ async function exerciseDomainCreation(tab, url) {
   console.log("Pending and Active domains import intact BIND files, enforce the size limit, and handle Cloudflare outcomes");
   const activeIndex = onboardedZones.findIndex(({ name }) => name === "example.co.uk");
   onboardedZones.splice(activeIndex, 1);
-  await click(tab, "Refresh domains", setup);
+  await click(tab, "Refresh domain", setup);
   await see(tab, "This domain is no longer available", '[role="alert"]');
   const readsBefore = requests.filter(({ pathname }) => pathname.endsWith("/zone-example.co.uk/dns_records")).length;
   await click(tab, "Refresh domains");
@@ -2166,6 +2202,672 @@ async function restartWithExtension(output, url, userDataDir) {
   chrome = startChrome(userDataDir);
   const { id } = await send("Extensions.loadUnpacked", { path: output });
   assert(url.startsWith(`chrome-extension://${id}/`));
+}
+
+async function installFakeClock(tab) {
+  await evaluate(tab.id, `(() => {
+    if (!window.__origDateNow) {
+      window.__origDateNow = Date.now;
+      window.__clockOffsetMs = 0;
+      Date.now = () => window.__origDateNow() + window.__clockOffsetMs;
+    } else {
+      window.__clockOffsetMs = 0;
+    }
+  })()`);
+}
+
+async function advanceClock(tab, ms) {
+  await evaluate(tab.id, `window.__clockOffsetMs = (window.__clockOffsetMs ?? 0) + ${ms};`);
+}
+
+async function restoreClock(tab) {
+  await evaluate(tab.id, `(() => {
+    if (window.__origDateNow) {
+      Date.now = window.__origDateNow;
+      delete window.__origDateNow;
+      delete window.__clockOffsetMs;
+    }
+  })()`).catch(() => {});
+}
+
+async function openZoneWithConnection(tab, zoneName, email) {
+  await click(tab, zoneName);
+  if (email && await evaluate(tab.id, 'Boolean(document.querySelector(\'[role="dialog"]\'))')) {
+    await click(tab, email, '[role="dialog"]');
+  }
+}
+
+async function exerciseRefreshDomain(tab, url) {
+  const setup = '[aria-label="Domain setup"]';
+  const disclosure = `${setup} button[aria-expanded]`;
+  const stayOld = { id: "r-stay", type: "A", name: "stay-old.refresh-match.test", content: "198.51.100.1", ttl: 300, proxiable: true, proxied: false };
+  const stayNew = { ...stayOld, name: "stay-new.refresh-match.test", content: "198.51.100.9" };
+  const gone = { id: "r-gone", type: "A", name: "gone.refresh-match.test", content: "198.51.100.2", ttl: 300, proxiable: true, proxied: false };
+  const unmatched = { id: "r-other", type: "A", name: "other.unrelated.test", content: "198.51.100.3", ttl: 300, proxiable: true, proxied: false };
+  const added = { id: "r-added", type: "A", name: "added.refresh-match.test", content: "198.51.100.4", ttl: 300, proxiable: true, proxied: false };
+
+  zoneB.status = "pending";
+  zoneRecords.set(zoneB.id, [stayOld, gone, unmatched]);
+  await click(tab, "Refresh domains");
+  await see(tab, "example.test", "table");
+  await click(tab, zoneB.name, undefined, 1);
+  await see(tab, stayOld.name, "table");
+  await see(tab, "Pending", setup);
+  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)}).getAttribute("aria-expanded")`), "true");
+
+  await fill(tab, "recordSearch", "refresh-match");
+  await setRowSelected(tab, `Select A ${stayOld.name}`, true);
+  await setRowSelected(tab, `Select A ${gone.name}`, true);
+  await see(tab, "Delete 2 records");
+
+  zoneB.status = "active";
+  zoneRecords.set(zoneB.id, [stayNew, unmatched]);
+  const beforeExpandedRefresh = requests.length;
+  await click(tab, "Refresh domain", setup);
+  await see(tab, stayNew.name, "table");
+  await see(tab, "Active", setup);
+  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)}).getAttribute("aria-expanded")`), "false");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "refresh-match");
+  assert.equal(await evaluate(tab.id, `document.querySelector('table').textContent.includes(${JSON.stringify(gone.name)})`), false);
+  await see(tab, "Delete 1 record");
+  assert.equal(await evaluate(tab.id, `document.querySelector('input[aria-label="Select A ${stayNew.name}"]')?.checked`), true);
+  assert.deepEqual(
+    requests.slice(beforeExpandedRefresh).map(({ method, pathname, token, page }) => [method, pathname, token, page]),
+    [
+      ["GET", `/client/v4/zones/${zoneB.id}`, firstToken, 1],
+      ["GET", `/client/v4/zones/${zoneB.id}/dns_records`, firstToken, 1],
+    ],
+  );
+
+  zoneRecords.set(zoneB.id, [stayNew, added, unmatched]);
+  const beforeCollapsedRefresh = requests.length;
+  await click(tab, "Refresh domain", setup);
+  await see(tab, added.name, "table");
+  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(disclosure)}).getAttribute("aria-expanded")`), "false");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "refresh-match");
+  assert.equal(await evaluate(tab.id, `document.querySelector('input[aria-label="Select A ${stayNew.name}"]')?.checked`), true);
+  assert.deepEqual(
+    requests.slice(beforeCollapsedRefresh).map(({ method, pathname, token, page }) => [method, pathname, token, page]),
+    [
+      ["GET", `/client/v4/zones/${zoneB.id}`, firstToken, 1],
+      ["GET", `/client/v4/zones/${zoneB.id}/dns_records`, firstToken, 1],
+      ["GET", `/client/v4/zones/${zoneB.id}/dns_records`, firstToken, 2],
+    ],
+  );
+
+  await click(tab, "Back to domains");
+  await click(tab, zoneB.name, undefined, 1);
+  await see(tab, stayNew.name, "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 0);
+  await click(tab, "Back to domains");
+
+  zoneRecords.set(zoneA.id, [original, similar, caa]);
+  await openZoneWithConnection(tab, zoneA.name, secondEmail);
+  await see(tab, "CAA", "table");
+  await fill(tab, "recordSearch", "192.0.2");
+  await setRowSelected(tab, `Select A ${original.name}`, true);
+
+  zoneDetailResponse = () => ({ networkError: true });
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Could not reach Cloudflare", `${setup} [role="alert"]`);
+  await see(tab, "192.0.2.1", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "192.0.2");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+  assert.equal(await evaluate(tab.id, `${buttons("Refresh domain", setup)}.length`), 1);
+
+  zoneDetailResponse = undefined;
+  recordReadHandler = ({ page }) => (page === 2 ? { status: 503, code: 10000 } : undefined);
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Cloudflare rejected the request (503, code 10000).", `${setup} [role="alert"]`);
+  await see(tab, "192.0.2.1", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "192.0.2");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+  recordReadHandler = undefined;
+  zoneRecords.set(zoneA.id, [original, similar, proxiedCname, caa]);
+  await click(tab, "Refresh domain", setup);
+  await eventually("transient refresh error cleared", () => evaluate(tab.id,
+    `!document.querySelector('${setup} button:disabled') && !document.querySelector('${setup} [role="alert"]')`));
+  await see(tab, "192.0.2.1", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'input[name="recordSearch"]\').value'), "192.0.2");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+  zoneDetailResponse = () => ({ status: 404, code: 7003 });
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Domains", "h1");
+  zoneDetailResponse = undefined;
+  await see(tab, "This domain is no longer available", '[role="alert"]');
+  await eventually("loss of access resets URL", () => evaluate(tab.id, "location.href").then((href) => href === url));
+
+  await openZoneWithConnection(tab, zoneA.name, firstEmail);
+  await see(tab, proxiedCname.name, "table");
+  await click(tab, "Back to domains");
+
+  await click(tab, zoneB.name, undefined, 1);
+  await see(tab, stayNew.name, "table");
+  denied.add(firstToken);
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Domains", "h1");
+  denied.delete(firstToken);
+  await see(tab, "This domain is no longer available", '[role="alert"]');
+  await click(tab, "Refresh domains");
+  await see(tab, secondEmail, "table");
+  await see(tab, firstEmail, "table");
+  zoneB.status = "pending";
+  console.log("Refresh domain fetches target zone status and pages, preserves query and matching selection, retries transient errors, and handles loss of access");
+}
+
+async function exerciseDnsRecordCache(tab, url) {
+  const setup = '[aria-label="Domain setup"]';
+  const dialog = '[role="dialog"]';
+  const alertdialog = '[role="alertdialog"]';
+  const countZoneAReads = (since, tokenFilter = secondToken) =>
+    requests.slice(since).filter(({ method, pathname, token }) =>
+      method === "GET" && pathname === `/client/v4/zones/${zoneA.id}/dns_records` && token === tokenFilter);
+
+  await installFakeClock(tab);
+  try {
+    const r5 = { id: "page3-rec", type: "TXT", name: "page3.example.test", content: '"page-three"', ttl: 60 };
+    zoneRecords.set(zoneA.id, [{ ...original }, { ...similar }, { ...proxiedCname }, { ...unproxiableA }, r5]);
+    zoneRecords.set(zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]);
+
+    // First visit loads all 3 pages.
+    let since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "page-three", "table");
+    assert.deepEqual(countZoneAReads(since).map(({ page }) => page), [1, 2, 3]);
+
+    // A -> B -> A inside 60s sends 0 DNS list requests.
+    await click(tab, "Back to domains");
+    await click(tab, zoneB.name, undefined, 1);
+    await see(tab, "198.51.100.1", "table");
+    await click(tab, "Back to domains");
+
+    await advanceClock(tab, 30_000);
+    zoneRecords.get(zoneA.id)[4].content = '"external-change"';
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "page-three", "table");
+    assert.equal(countZoneAReads(since).length, 0);
+
+    // A second hit at +55s still hits cache and must not extend the 60s window.
+    await click(tab, "Back to domains");
+    await advanceClock(tab, 25_000);
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "page-three", "table");
+    assert.equal(countZoneAReads(since).length, 0);
+
+    // Crossing 60s from original read misses and fetches all 3 pages.
+    await click(tab, "Back to domains");
+    await advanceClock(tab, 6_000);
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "external-change", "table");
+    assert.deepEqual(countZoneAReads(since).map(({ page }) => page), [1, 2, 3]);
+
+    // Manual Refresh domain bypasses reuse within 60s.
+    zoneRecords.get(zoneA.id)[4].content = '"manual-refresh"';
+    since = requests.length;
+    await click(tab, "Refresh domain", setup);
+    await see(tab, "manual-refresh", "table");
+    assert.deepEqual(countZoneAReads(since).map(({ page }) => page), [1, 2, 3]);
+
+    // Failed partial Refresh domain must not overwrite or renew 60s window.
+    await advanceClock(tab, 30_000);
+    recordReadHandler = ({ page }) => (page === 2 ? { status: 500, code: 10000 } : undefined);
+    await click(tab, "Refresh domain", setup);
+    await see(tab, "Cloudflare rejected", `${setup} [role="alert"]`);
+    recordReadHandler = undefined;
+    await click(tab, "Back to domains");
+    await advanceClock(tab, 31_000);
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "manual-refresh", "table");
+    assert.deepEqual(countZoneAReads(since).map(({ page }) => page), [1, 2, 3]);
+    await click(tab, "Back to domains");
+
+    // Failed page-2 cold read must never publish page 1.
+    await advanceClock(tab, 61_000);
+    recordReadHandler = ({ page }) => (page === 2 ? { status: 502, code: 10000 } : undefined);
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "502", '[role="alert"]');
+    recordReadHandler = undefined;
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "manual-refresh", "table");
+    assert.deepEqual(countZoneAReads(since).map(({ page }) => page), [1, 2, 3]);
+
+    // Confirmed single-record add/edit/delete, rejection, and bulk actions update cache without extending TTL.
+    await advanceClock(tab, 20_000);
+    await click(tab, "Add record");
+    await fill(tab, "name", "cache-add.example.test");
+    await fill(tab, "content", "192.0.2.66");
+    await click(tab, "Save record", dialog);
+    await see(tab, "192.0.2.66", "table");
+
+    await click(tab, "Edit A cache-add.example.test");
+    await fill(tab, "content", "refused.example.test");
+    await fill(tab, "name", "refused.example.test");
+    await click(tab, "Save record", dialog);
+    await see(tab, "denied access", `${dialog} [role="alert"]`);
+    await click(tab, "Cancel", dialog);
+    await see(tab, "192.0.2.66", "table");
+
+    await click(tab, "Edit A cache-add.example.test");
+    await fill(tab, "content", "192.0.2.77");
+    await click(tab, "Save record", dialog);
+    await see(tab, "192.0.2.77", "table");
+
+    await setRowSelected(tab, `Select A ${original.name}`, true, 0);
+    await click(tab, "Edit 1 record");
+    await click(tab, "Proxy status", dialog);
+    await click(tab, "Save changes", dialog);
+    await see(tab, "Updated 1 DNS record.");
+
+    await setRowSelected(tab, "Select A cache-add.example.test", true);
+    await click(tab, "Delete 1 record");
+    await fill(tab, "confirmation", "DELETE");
+    await click(tab, "Delete 1 record", alertdialog);
+    await see(tab, "Deleted 1 DNS record.");
+
+    await click(tab, `Delete TXT ${r5.name}`);
+    await click(tab, "Delete record", alertdialog);
+    await eventually("r5 deleted", () => evaluate(tab.id, '!document.querySelector("table").textContent.includes("manual-refresh")'));
+
+    // Return within remaining 60s shows confirmed changes with 0 requests.
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, proxiedCname.name, "table");
+    assert.equal(countZoneAReads(since).length, 0);
+    assert.equal(await evaluate(tab.id, 'document.querySelector("table").textContent.includes("manual-refresh")'), false);
+    assert.equal(await evaluate(tab.id, 'document.querySelector("tbody tr:first-child").textContent.includes("Proxied")'), true);
+
+    // Advance past 60s from original read (only 41s since writes): cache MUST expire.
+    await click(tab, "Back to domains");
+    await advanceClock(tab, 41_000);
+    zoneRecords.get(zoneA.id).push({ ...r5, content: '"after-write-expiry"' });
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "after-write-expiry", "table");
+    assert(countZoneAReads(since).length >= 2);
+
+    // Confirmed Zone file import populates cache from full reread.
+    await click(tab, "Import and Export");
+    await click(tab, "Import DNS records", '[role="menu"]');
+    await evaluate(tab.id, `(() => {
+      const input = document.querySelector('[role="dialog"] input[type="file"]');
+      const selected = new DataTransfer();
+      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "cache.zone", { type: "text/plain" }));
+      input.files = selected.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await click(tab, "Import records", dialog);
+    await see(tab, "imported.zone-a", "table");
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "imported.zone-a", "table");
+    assert.equal(countZoneAReads(since).length, 0);
+
+    // Unconfirmed single write, batch, and import force fresh read on return.
+    await click(tab, "Edit A www.example.test", undefined, 0);
+    await fill(tab, "content", "192.0.2.155");
+    recordWriteOverride = () => {
+      recordWriteOverride = undefined;
+      return { networkError: true };
+    };
+    await click(tab, "Save record", dialog);
+    await see(tab, "Could not reach Cloudflare", `${dialog} [role="alert"]`);
+    await click(tab, "Cancel", dialog);
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, proxiedCname.name, "table");
+    assert(countZoneAReads(since).length >= 2);
+
+    batchFailure = { networkError: true, applyBeforeDrop: true };
+    await setRowSelected(tab, `Select A ${original.name}`, true, 0);
+    await click(tab, "Edit 1 record");
+    await click(tab, "Proxy status", dialog);
+    await click(tab, "Save changes", dialog);
+    await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+    await click(tab, "Cancel", dialog);
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, proxiedCname.name, "table");
+    assert(countZoneAReads(since).length >= 2);
+
+    // Unconfirmed import discards cache entry.
+    await click(tab, "Import and Export");
+    await click(tab, "Import DNS records", '[role="menu"]');
+    await evaluate(tab.id, `(() => {
+      const input = document.querySelector('[role="dialog"] input[type="file"]');
+      const selected = new DataTransfer();
+      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "unconfirmed.zone", { type: "text/plain" }));
+      input.files = selected.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    importFailure = { networkError: true };
+    await click(tab, "Import records", dialog);
+    await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+    await click(tab, "Cancel", dialog);
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, proxiedCname.name, "table");
+    assert(countZoneAReads(since).length >= 2);
+
+    // Older in-flight Refresh domain (returning stale snapshot) must not undo newer confirmed write.
+    const heldRefresh = Promise.withResolvers();
+    let holdTriggered = false;
+    recordReadHandler = async ({ page, records }) => {
+      if (page === 1 && !holdTriggered) {
+        holdTriggered = true;
+        const snapshot = records.map((record) => ({ ...record }));
+        await heldRefresh.promise;
+        return { result: snapshot.slice(0, 2), total: Math.ceil(snapshot.length / 2) };
+      }
+    };
+    await click(tab, "Refresh domain", setup);
+    await eventually("in-flight refresh started", () => holdTriggered);
+    await click(tab, "Edit A www.example.test", undefined, 0);
+    await fill(tab, "content", "192.0.2.199");
+    await click(tab, "Save record", dialog);
+    await see(tab, "192.0.2.199", "table");
+    recordReadHandler = undefined;
+    heldRefresh.resolve();
+    await eventually("refresh finished", () => evaluate(tab.id, `!document.querySelector('${setup} button:disabled')`));
+    await see(tab, "192.0.2.199", "table");
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "192.0.2.199", "table");
+    assert.equal(countZoneAReads(since).length, 0);
+
+    // Separate Connections keep distinct entries with distinct Connection records.
+    await click(tab, "Back to domains");
+    recordReadHandler = ({ token, page, records }) => {
+      if (token === firstToken) {
+        const distinct = records.map((r, i) => i === 0 ? { ...r, content: "192.0.2.211" } : r);
+        return { result: distinct.slice((page - 1) * 2, page * 2), total: Math.ceil(distinct.length / 2) };
+      }
+    };
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, firstEmail);
+    await see(tab, "192.0.2.211", "table");
+    assert(countZoneAReads(since, firstToken).length >= 2);
+    recordReadHandler = undefined;
+    await click(tab, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, firstEmail);
+    await see(tab, "192.0.2.211", "table");
+    assert.equal(countZoneAReads(since, firstToken).length, 0);
+
+    // New tab starts cold while tab1 stays warm.
+    const tab2 = await openDashboard(url);
+    await see(tab2, "Domains", "h1");
+    since = requests.length;
+    await openZoneWithConnection(tab2, zoneA.name, secondEmail);
+    await see(tab2, "192.0.2.199", "table");
+    assert(countZoneAReads(since).length >= 2);
+    await send("Target.closeTarget", { targetId: tab2.targetId });
+
+    // Reloaded tab starts cold.
+    since = requests.length;
+    const beforeReload = await evaluate(tab.id, "performance.timeOrigin");
+    await send("Page.reload", {}, tab.id);
+    await eventually("tab reloaded", () => evaluate(tab.id, `performance.timeOrigin !== ${beforeReload}`));
+    await see(tab, "192.0.2.199", "table");
+    assert(countZoneAReads(since, firstToken).length >= 2);
+
+    // Lock / unlock starts cold.
+    await click(tab, "Lock vault");
+    await see(tab, "Unlock your vault", "h1");
+    await fill(tab, "password", password);
+    await click(tab, "Unlock vault");
+    await see(tab, "Domains", "h1");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "192.0.2.199", "table");
+    assert(countZoneAReads(since).length >= 2);
+
+    // Replacing a Connection's token discards its cached entries and fetches fresh with the new token.
+    await click(tab, "Connections");
+    const replaceIdx = await evaluate(tab.id, `[...document.querySelectorAll('li:has(p)')].findIndex(li => li.textContent.includes(${JSON.stringify(secondEmail)}))`);
+    await click(tab, "Replace token", "li:has(p)", replaceIdx);
+    await connect(tab, secondEmail, replacementToken, { replace: true, account: true });
+    await see(tab, "1 domain", "main ul");
+    await click(tab, "Domains");
+    since = requests.length;
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "192.0.2.199", "table");
+    assert(countZoneAReads(since, replacementToken).length >= 2);
+
+    // Restore secondToken so subsequent tests continue using it.
+    await click(tab, "Connections");
+    const restoreIdx = await evaluate(tab.id, `[...document.querySelectorAll('li:has(p)')].findIndex(li => li.textContent.includes(${JSON.stringify(secondEmail)}))`);
+    await click(tab, "Replace token", "li:has(p)", restoreIdx);
+    await connect(tab, secondEmail, secondToken, { replace: true, account: true });
+    await see(tab, "1 domain", "main ul");
+    await click(tab, "Domains");
+  } finally {
+    recordReadHandler = undefined;
+    zoneDetailResponse = undefined;
+    await restoreClock(tab);
+  }
+  console.log("DNS record cache reuses multipage lists for 60s, tracks confirmed mutations without extending TTL, blocks stale reads, and isolates Connections/tabs/reloads/Vault");
+}
+
+async function exerciseCrossViewInvalidation(tab1, url) {
+  const setup = '[aria-label="Domain setup"]';
+  const dialog = '[role="dialog"]';
+  const countReads = (since, zone, tokenFilter) =>
+    requests.slice(since).filter(({ method, pathname, token }) =>
+      method === "GET" && pathname === `/client/v4/zones/${zone.id}/dns_records` && (!tokenFilter || token === tokenFilter));
+
+  zoneRecords.set(zoneA.id, [{ ...original }, { ...similar }, { ...proxiedCname }, { ...caa }]);
+  zoneRecords.set(zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]);
+  const tab2 = await openDashboard(url);
+  await see(tab2, "Domains", "h1");
+
+  try {
+    // Warm caches across both tabs, both Connections to zoneA, and unrelated zoneB.
+    await openZoneWithConnection(tab1, zoneA.name, firstEmail);
+    await see(tab1, "CAA", "table");
+    await click(tab1, "Back to domains");
+    await click(tab1, zoneB.name, undefined, 1);
+    await see(tab1, "198.51.100.1", "table");
+    await click(tab1, "Back to domains");
+    await openZoneWithConnection(tab1, zoneA.name, secondEmail);
+    await see(tab1, "CAA", "table");
+
+    await click(tab2, zoneB.name, undefined, 1);
+    await see(tab2, "198.51.100.1", "table");
+    await click(tab2, "Back to domains");
+    await openZoneWithConnection(tab2, zoneA.name, secondEmail);
+    await see(tab2, "CAA", "table");
+
+    // Set up search, selection, and open edit draft in tab2.
+    await fill(tab2, "recordSearch", "192.0.2");
+    await setRowSelected(tab2, `Select A ${original.name}`, true, 0);
+    await click(tab2, "Edit A www.example.test", undefined, 0);
+    await fill(tab2, "content", "192.0.2.250");
+
+    // 1. Single-record confirmed write in tab1 invalidates other views without background fetch or losing tab2 draft.
+    const beforeSingle = requests.length;
+    await click(tab1, "Edit A www.example.test", undefined, 1);
+    await fill(tab1, "content", "192.0.2.88");
+    await click(tab1, "Save record", dialog);
+    await see(tab1, "192.0.2.88", "table");
+    await delay(50);
+    assert.equal(countReads(beforeSingle, zoneA).length, 0, "Cross-tab invalidation must trigger no background DNS fetch");
+    assert.equal(await evaluate(tab2.id, 'document.querySelector(\'[role="dialog"] input[name="content"]\')?.value'), "192.0.2.250");
+    assert.equal(await evaluate(tab2.id, 'document.querySelector(\'input[name="recordSearch"]\')?.value'), "192.0.2");
+    assert.equal(await evaluate(tab2.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+    await see(tab2, "192.0.2.2", "table");
+
+    // Originating view in tab1 stays cached on return; other Connection firstEmail in tab1 misses; zoneB stays cached.
+    await click(tab1, "Back to domains");
+    let since = requests.length;
+    await openZoneWithConnection(tab1, zoneA.name, secondEmail);
+    await see(tab1, "192.0.2.88", "table");
+    assert.equal(countReads(since, zoneA, secondToken).length, 0);
+    await click(tab1, "Back to domains");
+
+    since = requests.length;
+    await click(tab1, zoneB.name, undefined, 1);
+    await see(tab1, "198.51.100.1", "table");
+    assert.equal(countReads(since, zoneB, firstToken).length, 0);
+    await click(tab1, "Back to domains");
+
+    since = requests.length;
+    await openZoneWithConnection(tab1, zoneA.name, firstEmail);
+    await see(tab1, "192.0.2.88", "table");
+    assert.deepEqual(countReads(since, zoneA, firstToken).map(({ page }) => page), [1, 2]);
+    await click(tab1, "Back to domains");
+
+    // In tab2, cancel draft, verify zoneB cache hit, then reopen zoneA -> misses and reads fresh via secondToken.
+    await click(tab2, "Cancel", dialog);
+    await click(tab2, "Back to domains");
+    since = requests.length;
+    await click(tab2, zoneB.name, undefined, 1);
+    await see(tab2, "198.51.100.1", "table");
+    assert.equal(countReads(since, zoneB, firstToken).length, 0);
+    await click(tab2, "Back to domains");
+
+    since = requests.length;
+    await openZoneWithConnection(tab2, zoneA.name, secondEmail);
+    await see(tab2, "192.0.2.88", "table");
+    assert.deepEqual(countReads(since, zoneA, secondToken).map(({ page }) => page), [1, 2]);
+
+    // 2. Bulk DNS action in tab1 -> Refresh domain in tab2 preserves query/selection and fetches updated state.
+    await openZoneWithConnection(tab1, zoneA.name, secondEmail);
+    await see(tab1, "192.0.2.88", "table");
+    await fill(tab2, "recordSearch", "192.0.2.1");
+    await setRowSelected(tab2, `Select A ${original.name}`, true);
+
+    await setRowSelected(tab1, `Select A ${original.name}`, true, 0);
+    await click(tab1, "Edit 1 record");
+    await click(tab1, "Proxy status", dialog);
+    const beforeBulk = requests.length;
+    await click(tab1, "Save changes", dialog);
+    await see(tab1, "Updated 1 DNS record.");
+    await delay(50);
+    assert.equal(countReads(beforeBulk, zoneA).length, 0);
+    assert.equal(await evaluate(tab2.id, 'document.querySelector(\'input[name="recordSearch"]\')?.value'), "192.0.2.1");
+    assert.equal(await evaluate(tab2.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+    since = requests.length;
+    await click(tab2, "Refresh domain", setup);
+    await see(tab2, "Proxied", "table");
+    assert.deepEqual(countReads(since, zoneA, secondToken).map(({ page }) => page), [1, 2]);
+
+    // 3. Zone file import in tab1 invalidates tab2 and firstEmail without background fetch.
+    await send("Target.activateTarget", { targetId: tab1.targetId });
+    await click(tab1, "Back to domains");
+    await openZoneWithConnection(tab1, zoneA.name, firstEmail);
+    await see(tab1, "CAA", "table");
+    await click(tab1, "Back to domains");
+    await openZoneWithConnection(tab1, zoneA.name, secondEmail);
+    await see(tab1, "CAA", "table");
+
+    await click(tab1, "Import and Export");
+    await click(tab1, "Import DNS records", '[role="menu"]');
+    await evaluate(tab1.id, `(() => {
+      const input = document.querySelector('[role="dialog"] input[type="file"]');
+      const selected = new DataTransfer();
+      selected.items.add(new File([${JSON.stringify(importZoneFile)}], "cross.zone", { type: "text/plain" }));
+      input.files = selected.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await click(tab1, "Import records", dialog);
+    await see(tab1, "imported.zone-a", "table");
+    await delay(50);
+    assert.equal(await evaluate(tab2.id, 'document.querySelector("table").textContent.includes("imported.zone-a")'), false);
+
+    await click(tab1, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab1, zoneA.name, firstEmail);
+    await see(tab1, "imported.zone-a", "table");
+    assert(countReads(since, zoneA, firstToken).length >= 2);
+    await click(tab1, "Back to domains");
+    await openZoneWithConnection(tab1, zoneA.name, secondEmail);
+    await see(tab1, "imported.zone-a", "table");
+
+    await send("Target.activateTarget", { targetId: tab2.targetId });
+    await click(tab2, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab2, zoneA.name, secondEmail);
+    await see(tab2, "imported.zone-a", "table");
+    assert(countReads(since, zoneA, secondToken).length >= 2);
+
+    // 4. Delayed in-flight read begun in tab2 BEFORE tab1 write must not cache stale records.
+    const heldRead = Promise.withResolvers();
+    let heldStarted = false;
+    recordReadHandler = async ({ token, page, records }) => {
+      if (token === secondToken && page === 1 && !heldStarted) {
+        heldStarted = true;
+        const snapshot = records.map((record) => ({ ...record }));
+        await heldRead.promise;
+        return { result: snapshot.slice(0, 2), total: Math.ceil(snapshot.length / 2) };
+      }
+    };
+    await click(tab2, "Refresh domain", setup);
+    await eventually("tab2 in-flight read reached API", () => heldStarted);
+
+    await send("Target.activateTarget", { targetId: tab1.targetId });
+    await click(tab1, "Edit A www.example.test", undefined, 0);
+    await fill(tab1, "content", "192.0.2.123");
+    await click(tab1, "Save record", dialog);
+    await see(tab1, "192.0.2.123", "table");
+    await delay(50);
+
+    recordReadHandler = undefined;
+    heldRead.resolve();
+    await send("Target.activateTarget", { targetId: tab2.targetId });
+    await eventually("tab2 delayed refresh finished", () => evaluate(tab2.id, `!document.querySelector('${setup} button:disabled')`));
+    await click(tab2, "Back to domains");
+    since = requests.length;
+    await openZoneWithConnection(tab2, zoneA.name, secondEmail);
+    await see(tab2, "192.0.2.123", "table");
+    assert(countReads(since, zoneA, secondToken).length >= 2);
+  } finally {
+    recordReadHandler = undefined;
+    await send("Target.closeTarget", { targetId: tab2.targetId }).catch(() => {});
+  }
+  console.log("Cross-view invalidation notifies other tabs and Connections without background reads, preserves drafts, and rejects pre-write delayed responses");
+}
+
+async function exerciseDnsCacheAndRefresh(output, url) {
+  await restartWithExtension(output, url, resolve(profile, "dns-cache-profile"));
+  const tab = await openDashboard(url);
+  try {
+    await see(tab, "Set up your vault", "h1");
+    await fill(tab, "password", password);
+    await fill(tab, "confirmation", password);
+    await click(tab, "Create vault");
+    await connect(tab, firstEmail, firstToken);
+    await connect(tab, secondEmail, secondToken, { account: true });
+    await see(tab, secondEmail, "table");
+
+    await exerciseRefreshDomain(tab, url);
+    await exerciseDnsRecordCache(tab, url);
+    await exerciseCrossViewInvalidation(tab, url);
+  } finally {
+    denied.delete(firstToken);
+    zoneB.status = "pending";
+    zoneDetailResponse = undefined;
+    recordReadHandler = undefined;
+    batchFailure = null;
+    importFailure = undefined;
+    zoneRecords.set(zoneA.id, [original, similar, caa]);
+    zoneRecords.set(zoneB.id, [{ ...original, id: "bureau-a", content: "198.51.100.1" }]);
+    await send("Target.closeTarget", { targetId: tab.targetId }).catch(() => {});
+  }
 }
 
 async function exerciseVaultPasswordChange(output, url) {
@@ -3015,8 +3717,9 @@ async function exerciseRecordsRecovery(url) {
   assert.equal(writes().length, beforeWrites);
   await click(tab, "Cancel", '[role="dialog"]');
   zoneDiscovery.delete(secondToken);
-  await click(tab, "Retry");
-  await eventually("discovery retry succeeded", () => evaluate(tab.id, `${buttons("Refresh domains")}.length === 1`));
+  await click(tab, "Refresh domain");
+  await eventually("discovery retry succeeded", () => evaluate(tab.id,
+    'Boolean(document.querySelector(\'[aria-label="Domain setup"]\')) && !document.querySelector(\'main [role="alert"]\')'));
   await see(tab, "CAA", "table");
   assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
 
@@ -3475,8 +4178,10 @@ try {
   const freshRestoreOnly = process.argv.includes("--fresh-restore");
   const replaceRestoreOnly = process.argv.includes("--replace-restore");
   const passwordOnly = process.argv.includes("--vault-password");
+  const dnsCacheOnly = process.argv.includes("--dns-cache");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
-  for (const method of restoreOnly || passwordOnly ? [] : ['mouse', 'keyboard']) {
+  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly;
+  for (const method of runAll ? ['mouse', 'keyboard'] : []) {
     const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
     if (options) {
       await see(options, 'Set up your vault', 'h1');
@@ -3578,14 +4283,15 @@ try {
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
     await eventually('toolbar popup closed', async () => !(await targets()).some(target => target.targetId === popup.targetId));
   }
-  if (!passwordOnly) {
+  if (runAll || restoreOnly) {
     const backupPath = restoreOnly
       ? await createToolkitBackupFixture(dashboardUrl)
       : await exerciseDashboard(output, dashboardUrl, popupUrl);
-    if (!restoreOnly || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
-    if (!restoreOnly || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
+    if (runAll || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
+    if (runAll || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
   }
-  if (!restoreOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
+  if (runAll || dnsCacheOnly) await exerciseDnsCacheAndRefresh(output, dashboardUrl);
+  if (runAll || passwordOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

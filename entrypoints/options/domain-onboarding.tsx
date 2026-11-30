@@ -153,16 +153,16 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
 
   const refreshButton = (
     <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>
-      {refreshing ? "Refreshing…" : refreshError ? "Retry" : "Refresh domains"}
+      {refreshing ? "Refreshing…" : "Refresh domain"}
     </Button>
   );
   if (!zone.status) {
-    return (refreshError || refreshing) ? (
+    return (
       <div className="grid justify-items-start gap-2">
         {refreshError && <ErrorMessage message={refreshError} />}
         {refreshButton}
       </div>
-    ) : null;
+    );
   }
 
   const dnsUrl = `https://dash.cloudflare.com/${encodeURIComponent(zone.account.id)}/${encodeURIComponent(zone.name)}/dns/records`;
