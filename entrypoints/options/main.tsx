@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { CloudflareLogo } from "@/components/cloudflare-logo";
+import { CloudflareBrand } from "@/components/cloudflare-logo";
 import { ThemeMenu } from "@/components/theme-menu";
 import { useTheme } from "@/lib/theme";
 import { readVault, watchVault, type VaultState } from "@/lib/vault";
@@ -56,11 +56,12 @@ function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-muted font-sans text-foreground">
-      <header className="border-b border-border bg-background">
-        <div className="mx-auto flex min-h-16 max-w-screen-2xl items-center gap-3 px-4 sm:px-8">
-          <CloudflareLogo className="h-5 w-auto" />
-          <span className="font-semibold">Cloudflare Toolkit</span>
+    <div className="min-h-dvh bg-background font-sans text-foreground">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur-lg">
+        <div className="flex h-14 w-full items-center justify-between gap-3 px-4 lg:px-6">
+          <span className="inline-flex items-center gap-2">
+            <CloudflareBrand size="md" />
+          </span>
           <ThemeMenu theme={theme} />
         </div>
       </header>

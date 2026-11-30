@@ -795,29 +795,54 @@ async function exerciseZoneExport(tab) {
 
 async function measureDashboardFrame(tab, page, width) {
   await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
-  const frame = await evaluate(tab.id, `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-    const header = document.querySelector("header > div").getBoundingClientRect();
-    const dashboard = document.querySelector("main").parentElement.getBoundingClientRect();
+  const frame = await eventually(`${page} frame settles at ${width}px`, () => evaluate(tab.id, `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const header = document.querySelector("header").getBoundingClientRect();
+    const aside = document.querySelector("aside");
+    const asideRect = aside.getBoundingClientRect();
+    const asideStyle = getComputedStyle(aside);
+    const main = document.querySelector("main");
+    const mainRect = main.getBoundingClientRect();
+    const workspace = (main.firstElementChild ?? main).getBoundingClientRect();
+    const activeLink = aside.querySelector('a[aria-current="page"]');
+    const activeStyle = activeLink ? getComputedStyle(activeLink) : null;
+    if (activeStyle?.backgroundColor !== "rgb(244, 244, 244)") {
+      resolve(null);
+      return;
+    }
+    const lockWrap = aside.querySelector("button")?.parentElement;
+    const groupLabel = Array.from(aside.querySelectorAll("p")).find((el) => el.textContent?.trim().toLowerCase() === "workspace");
     resolve({
       viewport: document.documentElement.clientWidth,
-      header: { left: header.left, right: header.right, width: header.width },
-      dashboard: { left: dashboard.left, right: dashboard.right, width: dashboard.width },
+      header: { left: header.left, right: header.right, width: header.width, height: header.height },
+      aside: {
+        left: asideRect.left, right: asideRect.right, width: asideRect.width,
+        borderRightWidth: asideStyle.borderRightWidth,
+      },
+      activeBorderTop: activeStyle?.borderTopWidth ?? null,
+      activeBg: activeStyle?.backgroundColor ?? null,
+      lockBorderTop: lockWrap ? getComputedStyle(lockWrap).borderTopWidth : null,
+      groupLabel: groupLabel ? { text: groupLabel.textContent?.trim(), transform: getComputedStyle(groupLabel).textTransform } : null,
+      main: { left: mainRect.left, right: mainRect.right, width: mainRect.width },
+      workspace: { left: workspace.left, right: workspace.right, width: workspace.width },
       pageOverflows: document.documentElement.scrollWidth > innerWidth,
     });
-  })))`);
+  })))`));
   assert.equal(frame.pageOverflows, false, `${page} overflows at ${width}px: ${JSON.stringify(frame)}`);
-  assert(Math.abs(frame.header.left - frame.dashboard.left) <= 1, `${page} left mismatch at ${width}px: ${JSON.stringify(frame)}`);
-  assert(Math.abs(frame.header.right - frame.dashboard.right) <= 1, `${page} right mismatch at ${width}px: ${JSON.stringify(frame)}`);
-  if (width === 1440) {
-    assert(frame.header.width > 1280, `${page} header did not widen at 1440px: ${JSON.stringify(frame)}`);
-    assert(frame.dashboard.width > 1280, `${page} dashboard did not widen at 1440px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.header.width - frame.viewport) <= 1, `${page} header width at 1440px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.dashboard.width - frame.viewport) <= 1, `${page} dashboard width at 1440px: ${JSON.stringify(frame)}`);
-  } else {
-    assert(Math.abs(frame.header.width - 1536) <= 1, `${page} header cap at ${width}px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.dashboard.width - 1536) <= 1, `${page} dashboard cap at ${width}px: ${JSON.stringify(frame)}`);
-    assert(frame.header.left > 0, `${page} header left margin at ${width}px: ${JSON.stringify(frame)}`);
-    assert(Math.abs(frame.header.left - (frame.viewport - frame.header.right)) <= 1, `${page} centering at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.left) <= 1 && Math.abs(frame.header.right - frame.viewport) <= 1, `${page} header must be full width at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.aside.left) <= 1, `${page} sidebar must pin to left edge at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.aside.width - 224) <= 1, `${page} sidebar width must be 224px at ${width}px: ${JSON.stringify(frame)}`);
+  assert.equal(frame.aside.borderRightWidth, "1px", `${page} sidebar must have border-r: ${JSON.stringify(frame)}`);
+  assert.equal(frame.groupLabel?.text?.toLowerCase(), "workspace", `${page} missing WORKSPACE sidebar label: ${JSON.stringify(frame)}`);
+  assert.equal(frame.groupLabel?.transform, "uppercase", JSON.stringify(frame));
+  assert.equal(frame.activeBorderTop, "0px", `${page} active nav link should be borderless: ${JSON.stringify(frame)}`);
+  assert.equal(frame.activeBg, "rgb(244, 244, 244)", `${page} active nav link should use accent background: ${JSON.stringify(frame)}`);
+  assert.equal(frame.lockBorderTop, "1px", `${page} Lock vault footer should have horizontal divider: ${JSON.stringify(frame)}`);
+  assert(frame.workspace.width <= 1536.5, `${page} workspace exceeded 1536px at ${width}px: ${JSON.stringify(frame)}`);
+  if (width >= 1920) {
+    assert(Math.abs(frame.workspace.width - 1536) <= 1, `${page} workspace cap at ${width}px: ${JSON.stringify(frame)}`);
+    const leftGap = frame.workspace.left - frame.main.left;
+    const rightGap = frame.main.right - frame.workspace.right;
+    assert(Math.abs(leftGap - rightGap) <= 1, `${page} workspace centering at ${width}px: ${JSON.stringify(frame)}`);
   }
   return frame;
 }
@@ -832,21 +857,21 @@ async function exerciseCompactRecords(tab) {
   await click(tab, "Back to domains");
   await see(tab, "Domains", "h1");
   const domains1440 = await measureDashboardFrame(tab, "Domains", 1440);
-  const domains1720 = await measureDashboardFrame(tab, "Domains", 1720);
+  const domains1920 = await measureDashboardFrame(tab, "Domains", 1920);
   await click(tab, "Connections");
   await see(tab, "Connections", "h1");
   const connections1440 = await measureDashboardFrame(tab, "Connections", 1440);
-  const connections1720 = await measureDashboardFrame(tab, "Connections", 1720);
+  const connections1920 = await measureDashboardFrame(tab, "Connections", 1920);
   await click(tab, "Domains");
   await see(tab, "Domains", "h1");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
   const records1440 = await measureDashboardFrame(tab, "DNS Records", 1440);
-  const records1720 = await measureDashboardFrame(tab, "DNS Records", 1720);
+  const records1920 = await measureDashboardFrame(tab, "DNS Records", 1920);
   console.log(
-    `Dashboard frame 1440px (Domains/Connections/Records): ${Math.round(domains1440.dashboard.width)}/${Math.round(connections1440.dashboard.width)}/${Math.round(records1440.dashboard.width)}px; ` +
-    `1720px margins: ${Math.round(domains1720.dashboard.left)}/${Math.round(connections1720.dashboard.left)}/${Math.round(records1720.dashboard.left)}px (cap ${Math.round(records1720.dashboard.width)}px)`,
+    `Dashboard Docs shell 1440px (header/sidebar/main): ${Math.round(domains1440.header.width)}/${Math.round(domains1440.aside.width)}/${Math.round(records1440.workspace.width)}px; ` +
+    `1920px workspace cap: ${Math.round(domains1920.workspace.width)}/${Math.round(connections1920.workspace.width)}/${Math.round(records1920.workspace.width)}px`,
   );
 
   const origin = await evaluate(tab.id, "location.origin");
@@ -906,6 +931,13 @@ async function exerciseCompactRecords(tab) {
     if (width === 1440) {
       assert(layout.tableWidth > 1006, JSON.stringify(layout));
       await verifyBundledFonts(tab.id, { checkMono: true });
+    } else {
+      const collapsed = await evaluate(tab.id, `(() => {
+        const aside = document.querySelector("aside").getBoundingClientRect();
+        const main = document.querySelector("main").getBoundingClientRect();
+        return { asideBottom: aside.bottom, mainTop: main.top };
+      })()`);
+      assert(collapsed.asideBottom <= collapsed.mainTop + 1, `Sidebar should stack above main at 390px: ${JSON.stringify(collapsed)}`);
     }
     for (const [name, content, ttl] of layout.fonts) {
       for (const value of [name, content]) {
@@ -2396,11 +2428,44 @@ async function exerciseReplaceBackup(output, url, path) {
   console.log("existing Toolkit backup restore: two passwords, two tabs, cancellation, tampering, quota failure and restart");
 }
 
+function parseRgb(color) {
+  const rgbMatch = /^rgba?\((\d+), (\d+), (\d+)(?:, ([0-9.]+))?\)$/.exec(color);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3]), rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4])];
+  }
+  const oklabMatch = /^oklab\(([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([0-9.]+))?\)$/.exec(color);
+  assert(oklabMatch, `Expected an RGB/RGBA or OKLab color, got ${color}`);
+  const L = Number(oklabMatch[1]), a = Number(oklabMatch[2]), b = Number(oklabMatch[3]);
+  const alpha = oklabMatch[4] === undefined ? 1 : Number(oklabMatch[4]);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  const toByte = (x) => {
+    const c = Math.max(0, Math.min(1, x));
+    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * (c ** (1 / 2.4)) - 0.055;
+    return Math.round(srgb * 255);
+  };
+  return [
+    toByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    toByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    toByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+    alpha,
+  ];
+}
+
+function compositeOver(foreground, backdrop) {
+  const [fr, fg, fb, fa] = parseRgb(foreground);
+  if (fa >= 1) return `rgb(${fr}, ${fg}, ${fb})`;
+  const [br, bg, bb] = parseRgb(backdrop);
+  return `rgb(${Math.round(fa * fr + (1 - fa) * br)}, ${Math.round(fa * fg + (1 - fa) * bg)}, ${Math.round(fa * fb + (1 - fa) * bb)})`;
+}
+
 function luminance(color) {
-  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
-  assert(channels, `Expected a solid RGB color, got ${color}`);
-  const linear = channels.slice(1).map((value) => {
-    const channel = Number(value) / 255;
+  const [r, g, b, a] = parseRgb(color);
+  assert.equal(a, 1, `Expected an opaque RGB color for luminance, got ${color}`);
+  const linear = [r, g, b].map((value) => {
+    const channel = value / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
@@ -2417,9 +2482,11 @@ async function expectAppearance(tab, appearance) {
       const header = document.querySelector('header');
       if (!header) return null;
       const style = getComputedStyle(header);
-      return [style.color, style.backgroundColor];
+      return [style.color, style.backgroundColor, getComputedStyle(document.body).backgroundColor];
     })()`);
-    return colors && (luminance(colors[1]) < 0.2 ? "dark" : "light") === appearance && contrast(...colors) >= 4.5;
+    if (!colors) return false;
+    const headerBg = compositeOver(colors[1], colors[2]);
+    return (luminance(headerBg) < 0.2 ? "dark" : "light") === appearance && contrast(colors[0], headerBg) >= 4.5;
   });
 }
 
@@ -2842,10 +2909,12 @@ async function verifyBundledFonts(sessionId, { checkMono = false, output = resol
   if (checkMono) assert.equal(loaded.monoLoaded, true, `JetBrains Mono Variable font failed to load: ${JSON.stringify(loaded)}`);
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, forbidPlaceholderBar = false }) {
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, expectDocsShell = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
+    const headerStyle = getComputedStyle(header);
+    const headerRect = header.getBoundingClientRect();
     const svg = header.querySelector("svg");
     if (!svg) return { ok: false, reason: "missing svg" };
     const heading = header.querySelector("h1");
@@ -2860,6 +2929,13 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
     return {
       ok: true,
       headingText: norm(heading?.textContent) || null,
+      headerPosition: headerStyle.position,
+      headerTop: headerStyle.top,
+      headerHeight: headerRect.height,
+      headerLeft: headerRect.left,
+      headerRight: headerRect.right,
+      viewportWidth: document.documentElement.clientWidth,
+      headerBackdrop: headerStyle.backdropFilter || headerStyle.webkitBackdropFilter || "",
       wordmarkTransform: wordmark ? getComputedStyle(wordmark).textTransform : null,
       badgeText: norm(badge?.textContent) || null,
       badgeTransform: badgeStyle?.textTransform ?? null,
@@ -2884,6 +2960,13 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
     assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
     assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
   }
+  if (expectDocsShell) {
+    assert.equal(result.headerPosition, "sticky", JSON.stringify(result));
+    assert.equal(result.headerTop, "0px", JSON.stringify(result));
+    assert(Math.abs(result.headerHeight - 56) <= 1, `Expected 56px Docs header height: ${JSON.stringify(result)}`);
+    assert(Math.abs(result.headerLeft) <= 1 && Math.abs(result.headerRight - result.viewportWidth) <= 1, `Expected full-width header: ${JSON.stringify(result)}`);
+    assert.match(result.headerBackdrop, /blur\(/, `Expected backdrop blur on Docs header: ${JSON.stringify(result)}`);
+  }
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
   assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
@@ -2904,7 +2987,25 @@ async function exerciseDashboard(output, url, popupUrl) {
     await expectAppearance(first, appearance);
   }
   await verifyExtensionIcons(output, first);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, expectDocsShell: true, forbidPlaceholderBar: true });
+  const vaultCard = await evaluate(first.id, `(() => {
+    const section = document.querySelector("main section");
+    const cta = document.querySelector('main button[type="submit"]');
+    const secStyle = getComputedStyle(section);
+    const ctaStyle = getComputedStyle(cta);
+    return {
+      cardBg: secStyle.backgroundColor,
+      cardRadius: secStyle.borderRadius,
+      cardBorder: secStyle.borderTopWidth,
+      ctaRadius: parseFloat(ctaStyle.borderRadius),
+      ctaHeight: cta.getBoundingClientRect().height,
+    };
+  })()`);
+  assert.equal(vaultCard.cardBg, "rgb(255, 255, 255)", JSON.stringify(vaultCard));
+  assert.equal(vaultCard.cardRadius, "12px", JSON.stringify(vaultCard));
+  assert.equal(vaultCard.cardBorder, "1px", JSON.stringify(vaultCard));
+  assert(vaultCard.ctaRadius >= 999, `Vault CTA should be pill: ${JSON.stringify(vaultCard)}`);
+  assert(Math.abs(vaultCard.ctaHeight - 40) <= 1, `Vault CTA should be 40px: ${JSON.stringify(vaultCard)}`);
   await openThemeMenu(first, "System");
   await clickElement(first, themeItems, 1);
   await expectAppearance(first, "dark");
@@ -2920,7 +3021,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, expectDocsShell: true, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });

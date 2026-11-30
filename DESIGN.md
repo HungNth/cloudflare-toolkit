@@ -7,7 +7,7 @@ extractedAt: '2026-11-30'
 description: 'Utility-driven technical documentation and developer workspace design system led by neutral monochrome surfaces in Light and Dark modes, Cloudflare orange pill actions, bundled Inter Variable and JetBrains Mono Variable typography, hairline borders, and high-contrast accessible status indicators.'
 
 colors:
-  primary: '#ff5e1f'
+  primary: '#ff5e1e'
   primaryOklch: 'oklch(68.7% 0.208 38.8)'
   primaryHover: '#ff7037'
   primaryHoverOklch: 'oklch(71.1% 0.188 40.4)'
