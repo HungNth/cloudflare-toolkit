@@ -460,7 +460,9 @@ Selecting a domain opens its **DNS Records** table. Show every record type. Offe
 
 Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
 
-Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. In the expanded card, give each assigned Cloudflare nameserver its own **Copy** button. Copy the hostname exactly and show **Copied** beside the nameserver that was copied.
+Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use dark green for **Active**, dark amber for **Pending**, and the default text color for other statuses.
+
+In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, change that button's label to dark green **Copied** for two seconds. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
 
 Give **Name** 24% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
 
