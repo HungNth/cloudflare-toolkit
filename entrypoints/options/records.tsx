@@ -52,7 +52,7 @@ function RecordCell({ field, text, id }: { field: "name" | "content"; text: stri
 
   const line = <span id={id} ref={preview} className="line-clamp-1 break-all whitespace-pre-wrap">{text}</span>;
   return (
-    <td ref={cell} className="px-4 py-1 font-mono text-xs">
+    <td ref={cell} className="px-4 py-1 font-mono">
       {clipped ? (
         <Popover.Root>
           <Popover.Trigger aria-label={`Inspect full ${field}`} aria-describedby={id}

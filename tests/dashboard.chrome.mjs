@@ -705,6 +705,8 @@ async function exerciseCompactRecords(tab) {
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
 
+  const origin = await evaluate(tab.id, "location.origin");
+  await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
   await setRowSelected(tab, `Select TXT ${txt.name}`, true);
   for (const width of [1440, 390]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
@@ -712,10 +714,16 @@ async function exerciseCompactRecords(tab) {
       const region = document.querySelector('[aria-label="DNS Records table"]');
       const table = region.querySelector("table");
       const [, , name, content] = table.tHead.rows[0].cells;
+      const rows = [...table.tBodies[0].rows];
       return {
         headings: [...table.tHead.rows[0].cells].slice(1).map(cell => cell.textContent.trim()),
         tableWidth: table.offsetWidth, nameWidth: name.offsetWidth, contentWidth: content.offsetWidth,
-        heights: [...table.tBodies[0].rows].map(row => row.getBoundingClientRect().height),
+        heights: rows.map(row => row.getBoundingClientRect().height),
+        fonts: rows.map(row => [...row.cells].slice(2, 5).map(cell => {
+          const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+          const { fontSize, fontFamily } = getComputedStyle(text.parentElement);
+          return { fontSize, fontFamily };
+        })),
         pageOverflows: document.documentElement.scrollWidth > innerWidth,
         tableScrolls: region.scrollWidth > region.clientWidth,
       };
@@ -726,7 +734,13 @@ async function exerciseCompactRecords(tab) {
     assert(Math.max(...layout.heights) - Math.min(...layout.heights) <= 1, JSON.stringify(layout));
     assert.equal(layout.pageOverflows, false);
     assert.equal(layout.tableScrolls, width === 390);
-    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Content ${layout.contentWidth}px, row heights ${layout.heights.join("/")}px`);
+    for (const [name, content, ttl] of layout.fonts) {
+      for (const value of [name, content]) {
+        assert.equal(value.fontSize, ttl.fontSize, `Name and Content should match TTL at ${width}px`);
+        assert.match(value.fontFamily, /\bmonospace\b/);
+      }
+    }
+    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Content ${layout.contentWidth}px, row heights ${layout.heights.join("/")}px, text ${layout.fonts[0][2].fontSize}`);
     const tableRow = "table tbody tr";
     assert.equal(await evaluate(tab.id, `document.querySelectorAll("${tableRow}:first-child td:nth-child(4) button").length`), 0);
     for (const [row, field, fullText] of [
@@ -737,20 +751,37 @@ async function exerciseCompactRecords(tab) {
       const scope = `${tableRow}:nth-child(${row})`;
       const label = `Inspect full ${field}`;
       const trigger = `${buttons(label, scope)}[0]`;
-      const singleLine = await evaluate(tab.id, `(() => {
-        const text = document.createTreeWalker(${trigger}, NodeFilter.SHOW_TEXT).nextNode();
-        const preview = text.parentElement;
-        const style = getComputedStyle(preview);
-        const overflows = preview.scrollHeight > preview.clientHeight || preview.scrollWidth > preview.clientWidth;
-        const ellipsis = style.textOverflow === "ellipsis" || style.webkitLineClamp === "1";
-        return overflows && ellipsis && preview.clientHeight <= parseFloat(style.lineHeight) + 1;
-      })()`);
-      assert(singleLine, `${field} preview must show one ellipsized line at ${width}px`);
-      if (field === (width === 1440 ? "name" : "content")) await click(tab, label, scope);
-      else {
+      const byPointer = field === (width === 1440 ? "name" : "content");
+      let point;
+      if (byPointer) {
+        point = await evaluate(tab.id, `(() => {
+          const button = ${trigger};
+          button.scrollIntoView({ block: "center", inline: "center" });
+          const box = button.getBoundingClientRect();
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        })()`);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, tab.id);
+      } else {
         await evaluate(tab.id, `${trigger}.focus()`);
-        await pressKey(tab.id, "Enter", 13);
       }
+      const preview = await evaluate(tab.id, `(() => {
+        const button = ${trigger};
+        const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode();
+        const span = text.parentElement;
+        const { fontSize, fontFamily, textOverflow, webkitLineClamp, lineHeight } = getComputedStyle(span);
+        const overflows = span.scrollHeight > span.clientHeight || span.scrollWidth > span.clientWidth;
+        const ellipsis = textOverflow === "ellipsis" || webkitLineClamp === "1";
+        return {
+          active: ${byPointer} ? button.matches(":hover") : document.activeElement === button,
+          font: { fontSize, fontFamily },
+          singleLine: overflows && ellipsis && span.clientHeight <= parseFloat(lineHeight) + 1,
+        };
+      })()`);
+      assert(preview.active, `${field} trigger must be ${byPointer ? "hovered" : "focused"}`);
+      assert(preview.singleLine, `${field} preview must show one ellipsized line at ${width}px`);
+      assert.deepEqual(preview.font, layout.fonts[row - 1][field === "name" ? 0 : 1]);
+      if (point) await mouseClickPoint(tab, point);
+      else await pressKey(tab.id, "Enter", 13);
       await see(tab, fullText, `[role="dialog"][aria-label="Full record ${field}"]`);
       const inspection = await evaluate(tab.id, `(() => {
         const popup = document.querySelector('[role="dialog"]');
@@ -769,14 +800,18 @@ async function exerciseCompactRecords(tab) {
       assert.equal(inspection.text, fullText);
       assert(inspection.selectable && inspection.anchored, JSON.stringify(inspection));
       assert.equal(inspection.height, layout.heights[row - 1]);
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["Copy"] }, tab.id);
+      const copied = await evaluate(tab.id, "navigator.clipboard.readText()");
+      assert.equal(copied.replaceAll("\r\n", "\n"), fullText);
       await pressKey(tab.id, "Escape", 27);
       await eventually("Escape restores focus to the cell", () => evaluate(tab.id,
         `!document.querySelector('[role="dialog"]') && document.activeElement === ${trigger}`));
       assert.equal(await evaluate(tab.id, `document.querySelector("${tableRow}:nth-child(2) input").checked`), true);
     }
   }
+  await send("Browser.resetPermissions");
   await send("Emulation.clearDeviceMetricsOverride", {}, tab.id);
-  console.log("Compact DNS rows, anchored full text, keyboard focus and table-only scrolling at 1440 and 390 pixels");
+  console.log("Compact DNS rows, anchored full text, clipboard copies, keyboard focus and table-only scrolling at 1440 and 390 pixels");
 }
 
 async function exerciseBulkProxy(tab) {
