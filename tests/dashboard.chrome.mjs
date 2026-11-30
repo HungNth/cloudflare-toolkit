@@ -792,17 +792,61 @@ async function exerciseZoneExport(tab) {
   console.log("Pending and Active DNS export uses the open zone and selected connection, preserves downloaded bytes, and shows API errors");
 }
 
+async function measureDashboardFrame(tab, page, width) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
+  const frame = await evaluate(tab.id, `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const header = document.querySelector("header > div").getBoundingClientRect();
+    const dashboard = document.querySelector("main").parentElement.getBoundingClientRect();
+    resolve({
+      viewport: document.documentElement.clientWidth,
+      header: { left: header.left, right: header.right, width: header.width },
+      dashboard: { left: dashboard.left, right: dashboard.right, width: dashboard.width },
+      pageOverflows: document.documentElement.scrollWidth > innerWidth,
+    });
+  })))`);
+  assert.equal(frame.pageOverflows, false, `${page} overflows at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.left - frame.dashboard.left) <= 1, `${page} left mismatch at ${width}px: ${JSON.stringify(frame)}`);
+  assert(Math.abs(frame.header.right - frame.dashboard.right) <= 1, `${page} right mismatch at ${width}px: ${JSON.stringify(frame)}`);
+  if (width === 1440) {
+    assert(frame.header.width > 1280, `${page} header did not widen at 1440px: ${JSON.stringify(frame)}`);
+    assert(frame.dashboard.width > 1280, `${page} dashboard did not widen at 1440px: ${JSON.stringify(frame)}`);
+    assert(Math.abs(frame.header.width - frame.viewport) <= 1, `${page} header width at 1440px: ${JSON.stringify(frame)}`);
+    assert(Math.abs(frame.dashboard.width - frame.viewport) <= 1, `${page} dashboard width at 1440px: ${JSON.stringify(frame)}`);
+  } else {
+    assert(Math.abs(frame.header.width - 1536) <= 1, `${page} header cap at ${width}px: ${JSON.stringify(frame)}`);
+    assert(Math.abs(frame.dashboard.width - 1536) <= 1, `${page} dashboard cap at ${width}px: ${JSON.stringify(frame)}`);
+    assert(frame.header.left > 0, `${page} header left margin at ${width}px: ${JSON.stringify(frame)}`);
+    assert(Math.abs(frame.header.left - (frame.viewport - frame.header.right)) <= 1, `${page} centering at ${width}px: ${JSON.stringify(frame)}`);
+  }
+  return frame;
+}
+
 async function exerciseCompactRecords(tab) {
   const txt = {
     id: "multiline", type: "TXT", ttl: 60,
     name: `_verification.${"a".repeat(60)}.${"b".repeat(60)}.example.test`,
     content: `"first line"\n"second line ${"x".repeat(80)}"`,
   };
-  zoneRecords.set(zoneA.id, [original, txt, srv]);
+  zoneRecords.set(zoneA.id, [original, txt, srv, { ...proxiedCname }]);
   await click(tab, "Back to domains");
+  await see(tab, "Domains", "h1");
+  const domains1440 = await measureDashboardFrame(tab, "Domains", 1440);
+  const domains1720 = await measureDashboardFrame(tab, "Domains", 1720);
+  await click(tab, "Connections");
+  await see(tab, "Connections", "h1");
+  const connections1440 = await measureDashboardFrame(tab, "Connections", 1440);
+  const connections1720 = await measureDashboardFrame(tab, "Connections", 1720);
+  await click(tab, "Domains");
+  await see(tab, "Domains", "h1");
   await click(tab, zoneA.name);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, "SRV", "table");
+  const records1440 = await measureDashboardFrame(tab, "DNS Records", 1440);
+  const records1720 = await measureDashboardFrame(tab, "DNS Records", 1720);
+  console.log(
+    `Dashboard frame 1440px (Domains/Connections/Records): ${Math.round(domains1440.dashboard.width)}/${Math.round(connections1440.dashboard.width)}/${Math.round(records1440.dashboard.width)}px; ` +
+    `1720px margins: ${Math.round(domains1720.dashboard.left)}/${Math.round(connections1720.dashboard.left)}/${Math.round(records1720.dashboard.left)}px (cap ${Math.round(records1720.dashboard.width)}px)`,
+  );
 
   const origin = await evaluate(tab.id, "location.origin");
   await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
@@ -812,11 +856,30 @@ async function exerciseCompactRecords(tab) {
     const layout = await evaluate(tab.id, `(() => {
       const region = document.querySelector('[aria-label="DNS Records table"]');
       const table = region.querySelector("table");
-      const [, , name, content] = table.tHead.rows[0].cells;
+      const [, type, name, content] = table.tHead.rows[0].cells;
       const rows = [...table.tBodies[0].rows];
+      const cnameRow = rows.find(row => row.cells[1].textContent.trim() === "CNAME");
+      const cnameCell = cnameRow?.cells[1];
+      let cname = null;
+      if (cnameCell) {
+        const textNode = document.createTreeWalker(cnameCell, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const textRect = range.getBoundingClientRect();
+        const cellRect = cnameCell.getBoundingClientRect();
+        cname = {
+          text: cnameCell.textContent.trim(),
+          lines: range.getClientRects().length,
+          fitsCell: cnameCell.scrollWidth <= cnameCell.clientWidth &&
+            textRect.left >= cellRect.left - 0.5 && textRect.right <= cellRect.right + 0.5,
+          cellWidth: cnameCell.offsetWidth,
+        };
+      }
       return {
         headings: [...table.tHead.rows[0].cells].slice(1).map(cell => cell.textContent.trim()),
-        tableWidth: table.offsetWidth, nameWidth: name.offsetWidth, contentWidth: content.offsetWidth,
+        tableWidth: table.offsetWidth, typeWidth: type.offsetWidth, nameWidth: name.offsetWidth, contentWidth: content.offsetWidth,
+        cname,
+        actionsOverflow: rows.some(row => row.cells[7].scrollWidth > row.cells[7].clientWidth + 1),
         heights: rows.map(row => row.getBoundingClientRect().height),
         fonts: rows.map(row => [...row.cells].slice(2, 5).map(cell => {
           const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
@@ -828,18 +891,25 @@ async function exerciseCompactRecords(tab) {
       };
     })()`);
     assert.deepEqual(layout.headings, ["Type", "Name", "Content", "TTL", "Priority", "Proxy status", "Actions"]);
-    assert(Math.abs(layout.nameWidth - 0.24 * layout.tableWidth) <= 1, JSON.stringify(layout));
+    assert(Math.abs(layout.typeWidth - 112) <= 1, JSON.stringify(layout));
+    assert(Math.abs(layout.nameWidth - 0.26 * layout.tableWidth) <= 1, JSON.stringify(layout));
     assert(Math.abs(layout.contentWidth - 0.18 * layout.tableWidth) <= 1, JSON.stringify(layout));
+    assert.equal(layout.cname?.text, "CNAME", JSON.stringify(layout));
+    assert.equal(layout.cname.lines, 1, JSON.stringify(layout));
+    assert.equal(layout.cname.fitsCell, true, JSON.stringify(layout));
+    assert(Math.abs(layout.cname.cellWidth - 112) <= 1, JSON.stringify(layout));
     assert(Math.max(...layout.heights) - Math.min(...layout.heights) <= 1, JSON.stringify(layout));
     assert.equal(layout.pageOverflows, false);
     assert.equal(layout.tableScrolls, width === 390);
+    assert.equal(layout.actionsOverflow, false, JSON.stringify(layout));
+    if (width === 1440) assert(layout.tableWidth > 1006, JSON.stringify(layout));
     for (const [name, content, ttl] of layout.fonts) {
       for (const value of [name, content]) {
         assert.equal(value.fontSize, ttl.fontSize, `Name and Content should match TTL at ${width}px`);
         assert.match(value.fontFamily, /\bmonospace\b/);
       }
     }
-    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Content ${layout.contentWidth}px, row heights ${layout.heights.join("/")}px, text ${layout.fonts[0][2].fontSize}`);
+    console.log(`${width}px viewport, Type ${layout.typeWidth}px, Name ${layout.nameWidth}px, Content ${layout.contentWidth}px, table ${layout.tableWidth}px, row heights ${layout.heights.join("/")}px, text ${layout.fonts[0][2].fontSize}`);
     const tableRow = "table tbody tr";
     assert.equal(await evaluate(tab.id, `document.querySelectorAll("${tableRow}:first-child td:nth-child(4) button").length`), 0);
     for (const [row, field, fullText] of [

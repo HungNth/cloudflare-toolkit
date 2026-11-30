@@ -54,7 +54,7 @@ function App() {
   return (
     <div className="min-h-dvh bg-muted font-sans text-foreground">
       <header className="border-b border-border bg-background">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center gap-3 px-4 sm:px-8">
+        <div className="mx-auto flex min-h-16 max-w-screen-2xl items-center gap-3 px-4 sm:px-8">
           <span aria-hidden="true" className="h-5 w-1 rounded-full bg-primary" />
           <span className="font-semibold">Cloudflare Toolkit</span>
         </div>
@@ -64,7 +64,7 @@ function App() {
             route={route} navigate={navigate} />
         : vault
           ? <VaultScreen key={vault.status} create={vault.status === "new"} />
-          : <main className="mx-auto max-w-7xl p-8">
+          : <main className="mx-auto max-w-screen-2xl p-8">
               {failed
                 ? <p role="alert">Could not read the vault. Reload the page to try again.</p>
                 : <p role="status">Loading vault…</p>}
