@@ -96,12 +96,13 @@ async function evaluate(session, expression) {
 }
 
 async function pressKey(session, key, windowsVirtualKeyCode) {
+  const code = key === ' ' ? 'Space' : key;
   await send('Input.dispatchKeyEvent', {
     type: key === 'Enter' ? 'keyDown' : 'rawKeyDown',
-    key, code: key, windowsVirtualKeyCode,
+    key, code, windowsVirtualKeyCode,
     ...(key === 'Enter' ? { text: '\r' } : {}),
   }, session);
-  if (key !== 'Enter') await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode }, session);
+  if (key !== 'Enter') await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode }, session);
 }
 
 const zoneA = { id: "zone-a", name: "example.test", status: "active", account: { id: "a".repeat(32), name: "Acme" } };
@@ -552,6 +553,39 @@ async function exerciseRecords(tab) {
   await see(tab, secondEmail, "main");
   await see(tab, "CAA", "table");
   assert.equal(requests.at(-1).token, secondToken);
+
+  const proxySwitch = '[role="dialog"] [role="switch"][aria-label="Proxy status"]';
+  async function switchState(checked) {
+    const label = checked ? "Proxied" : "DNS only";
+    await see(tab, label, proxySwitch);
+    return evaluate(tab.id, `(() => {
+      const control = document.querySelector(${JSON.stringify(proxySwitch)});
+      const cloud = control.querySelector("svg");
+      return { checked: control.getAttribute("aria-checked"), fill: getComputedStyle(cloud.querySelector("path")).fill,
+        shape: [...cloud.querySelectorAll("path")].map(path => path.getAttribute("d")) };
+    })()`);
+  }
+  async function tableProxyStatus(content, label) {
+    await see(tab, content, "table");
+    const status = await evaluate(tab.id, `(() => {
+      const table = document.querySelector("table");
+      const headings = [...table.tHead.rows[0].cells].map(cell => cell.textContent.trim());
+      const row = [...table.tBodies[0].rows].find(row => row.cells[headings.indexOf("Content")].textContent === ${JSON.stringify(content)});
+      const cell = row.cells[headings.indexOf("Proxy status")];
+      const cloud = cell.querySelector("svg");
+      return { label: cell.textContent.trim(), interactive: Boolean(cell.querySelector('button, input, a, [role="switch"], [tabindex]')),
+        ...(cloud && { fill: getComputedStyle(cloud.querySelector("path")).fill,
+          shape: [...cloud.querySelectorAll("path")].map(path => path.getAttribute("d")) }) };
+    })()`);
+    assert.equal(status.label, label);
+    assert.equal(status.interactive, false);
+    return status;
+  }
+
+  const dnsOnly = await tableProxyStatus(original.content, "DNS only");
+  assert.equal(dnsOnly.fill, "rgb(97, 91, 87)");
+  assert(dnsOnly.shape.length > 0, "The read-only status has a cloud");
+
   const cases = [
     ["A", "192.0.2.55", "192.0.2.56"],
     ["AAAA", "2001:db8::1", "2001:db8::2"],
@@ -572,9 +606,31 @@ async function exerciseRecords(tab) {
     await fill(tab, "name", name);
     await fill(tab, "content", initial);
     if (type === "MX") await fill(tab, "priority", 20);
+    const eligible = type !== "MX" && type !== "TXT";
+    const beforeSave = writes().length;
+    if (eligible) {
+      assert.deepEqual(await switchState(false), { checked: "false", fill: dnsOnly.fill, shape: dnsOnly.shape });
+    } else assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] [role="switch"]\')'), null);
     if (type === "A") {
-      await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] input[type=checkbox]\').click()');
+      await pressKey(tab.id, "Tab", 9);
+      const focus = await evaluate(tab.id, `(() => {
+        const control = document.querySelector(${JSON.stringify(proxySwitch)});
+        const style = getComputedStyle(control);
+        return { visible: control === document.activeElement && control.matches(":focus-visible"),
+          width: style.outlineWidth, gap: style.outlineOffset, color: style.outlineColor, style: style.outlineStyle };
+      })()`);
+      assert.deepEqual(focus, { visible: true, width: "2px", gap: "2px", color: "rgb(23, 23, 23)", style: "solid" });
+      await pressKey(tab.id, " ", 32);
+      assert.deepEqual(await switchState(true), { checked: "true", fill: "rgb(173, 48, 0)", shape: dnsOnly.shape });
+      await clickElement(tab, `${proxySwitch} svg`);
+      assert.equal((await switchState(false)).checked, "false");
+      await clickElement(tab, `${proxySwitch} svg + span`);
+      assert.equal((await switchState(true)).checked, "true");
+      await clickElement(tab, `${proxySwitch} > :first-child`);
+      assert.equal((await switchState(false)).checked, "false");
+      await pressKey(tab.id, " ", 32);
       await see(tab, "TTL is Auto");
+      assert.equal(writes().length, beforeSave);
     }
     await click(tab, "Save record");
     await see(tab, initial, "table");
@@ -587,9 +643,21 @@ async function exerciseRecords(tab) {
     if (type === "A") {
       assert.equal(created.body.proxied, true);
       assert.equal(created.body.ttl, 1);
+      const proxied = await tableProxyStatus(initial, "Proxied");
+      assert.equal(proxied.fill, "rgb(173, 48, 0)");
+      assert.deepEqual(proxied.shape, dnsOnly.shape);
+    } else if (eligible) {
+      assert.equal(created.body.proxied, false);
+      assert.equal(created.body.ttl, 1);
+      await tableProxyStatus(initial, "DNS only");
+    } else {
+      assert.equal("proxied" in created.body, false);
+      await tableProxyStatus(created.body.content, "–");
     }
 
     await click(tab, `Edit ${type} ${name}`, undefined, recordIndex);
+    if (eligible) await switchState(type === "A");
+    else assert.equal(await evaluate(tab.id, 'document.querySelector(\'[role="dialog"] [role="switch"]\')'), null);
     await fill(tab, "content", edited);
     if (type === "AAAA") await pressKey(tab.id, "Enter", 13);
     else await click(tab, "Save record");
@@ -600,6 +668,32 @@ async function exerciseRecords(tab) {
     assert.equal(patch.token, secondToken);
     assert.equal(patch.pathname, `/client/v4/zones/zone-a/dns_records/created-${type}`);
     assert.equal(zoneRecords.get(zoneA.id).find(({ id }) => id === `created-${type}`).comment, "preserve via PATCH");
+
+    if (type === "A") {
+      const writesAfterEdit = writes().length;
+      await click(tab, `Edit ${type} ${name}`, undefined, recordIndex);
+      await clickElement(tab, `${proxySwitch} svg`);
+      await switchState(false);
+      await click(tab, "Cancel", '[role="dialog"]');
+      assert.equal(writes().length, writesAfterEdit);
+      await tableProxyStatus(edited, "Proxied");
+
+      await click(tab, `Edit ${type} ${name}`, undefined, recordIndex);
+      await clickElement(tab, `${proxySwitch} svg + span`);
+      await switchState(false);
+      await fill(tab, "ttl", 300);
+      await click(tab, "Save record");
+      await eventually("confirmed DNS only", () => evaluate(tab.id, 'document.querySelector("tbody tr:last-child").textContent.includes("DNS only")'));
+      assert.deepEqual(writes().at(-1).body, { ttl: 300, proxied: false });
+
+      await click(tab, `Edit ${type} ${name}`, undefined, recordIndex);
+      await switchState(false);
+      await clickElement(tab, `${proxySwitch} > :first-child`);
+      await see(tab, "TTL is Auto");
+      await click(tab, "Save record");
+      await eventually("confirmed Proxied", () => evaluate(tab.id, 'document.querySelector("tbody tr:last-child").textContent.includes("Proxied")'));
+      assert.deepEqual(writes().at(-1).body, { ttl: 1, proxied: true });
+    }
 
     await click(tab, `Delete ${type} ${name}`, undefined, recordIndex);
     await see(tab, `${type} ${name} in ${zoneA.name} (Acme)`, '[role="alertdialog"]');
@@ -632,7 +726,7 @@ async function exerciseRecords(tab) {
   }
   assert.deepEqual(zoneRecords.get(zoneA.id), [original, similar, caa]);
   await see(tab, "192.0.2.2", "table");
-  console.log("DNS read, pagination, correct account and connection, rejected write and delete, five CRUD types, keyboard cancel and confirm");
+  console.log("DNS pagination, connection access, five CRUD types, proxy clouds, click and Space toggles, Cancel, and confirmed Auto TTL");
 }
 
 async function setRowSelected(tab, ariaLabel, checked, index = 0) {

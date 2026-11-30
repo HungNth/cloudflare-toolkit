@@ -1,6 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +21,7 @@ import { accessConnection, type Connection } from "@/lib/vault";
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
 import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { DomainSetup } from "./domain-onboarding";
+import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
 
 type EditableRecord = DnsRecord & { type: EditableType };
@@ -249,8 +249,8 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
               <col className="w-[18%]" />
               <col className="w-[9%]" />
               <col className="w-[8%]" />
-              <col className="w-[11%]" />
-              <col className="w-[16%]" />
+              <col className="w-[12%]" />
+              <col className="w-[15%]" />
             </colgroup>
             <thead className="bg-muted">
               <tr>
@@ -287,10 +287,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                   <td className="px-4 py-3">{record.priority ?? "–"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     {supportsProxy(record.type) && record.proxied != null
-                      ? <span className={cn("inline-flex items-center gap-2", record.proxied && "font-medium")}>
-                          <span aria-hidden="true" className={cn("size-2 rounded-full", record.proxied ? "bg-primary" : "bg-control")} />
-                          {record.proxied ? "Proxied" : "DNS only"}
-                        </span>
+                      ? <ProxyStatus proxied={record.proxied} />
                       : "–"}
                   </td>
                   <td className="px-2 py-1">
@@ -424,13 +421,7 @@ function RecordForm({ zone, accountLabel, email, record, dismiss, save }: {
         <p className="text-sm text-muted-foreground">Enter the full hostname or @ for the domain itself.</p>
         <Field key={type} label={valueLabel[type]} name="content" required defaultValue={record?.content} />
         {type === "MX" && <Field label="Priority" name="priority" type="number" required min={0} max={65535} defaultValue={record?.priority} />}
-        {canProxy && (
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
-            <input type="checkbox" checked={proxied} className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              onChange={(event) => setProxied(event.target.checked)} />
-            Proxy through Cloudflare
-          </label>
-        )}
+        {canProxy && <ProxySwitch checked={proxied} onCheckedChange={setProxied} disabled={busy} />}
         {canProxy && proxied
           ? <p className="text-sm text-muted-foreground">TTL is Auto while this record is proxied.</p>
           : <Field label="TTL (seconds, 1 for Auto)" name="ttl" type="number" required min={1} max={86400} defaultValue={record?.ttl ?? 1} />}
