@@ -62,14 +62,33 @@ function RecordCell({ field, text, id }: { field: "name" | "content"; text: stri
           <Popover.Portal>
             <Popover.Positioner align="start" sideOffset={4}>
               <Popover.Popup aria-label={`Full record ${field}`}
-                className="max-h-(--available-height) max-w-[min(32rem,var(--available-width))] overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere shadow-md">
-                {text}
+                className="grid max-h-(--available-height) max-w-[min(32rem,var(--available-width))] gap-2 overflow-auto rounded-lg border border-border bg-background p-3 shadow-md">
+                <FullRecordValue key={text} text={text} />
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>
         </Popover.Root>
       ) : line}
     </td>
+  );
+}
+
+function FullRecordValue({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const { error, run } = useAction();
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" onClick={() => void run(async () => {
+          setCopied(false);
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+        })}>Copy</Button>
+        <span role="status" className="text-sm text-muted-foreground">{copied && "Copied"}</span>
+      </div>
+      {error && <ErrorMessage message={error} />}
+      <pre className="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{text}</pre>
+    </>
   );
 }
 

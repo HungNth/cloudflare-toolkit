@@ -86,7 +86,19 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
 }) {
   const [copied, setCopied] = useState<string>();
   const { busy, error, run } = useAction();
-  if (!zone.status) return null;
+  const refreshButton = (
+    <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>
+      {refreshing ? "Refreshing…" : refreshError ? "Retry" : "Refresh domains"}
+    </Button>
+  );
+  if (!zone.status) {
+    return (refreshError || refreshing) ? (
+      <div className="grid justify-items-start gap-2">
+        {refreshError && <ErrorMessage message={refreshError} />}
+        {refreshButton}
+      </div>
+    ) : null;
+  }
 
   const nameservers = zone.type === "full" && Array.isArray(zone.name_servers)
     ? zone.name_servers.filter((name) => typeof name === "string" && name)
@@ -100,7 +112,7 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
           <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 group-aria-expanded/button:rotate-45" />
           <span role="status">Domain status <strong>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong></span>
         </Collapsible.Trigger>
-        <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh domains"}</Button>
+        {refreshButton}
       </div>
       {refreshError && <ErrorMessage message={refreshError} />}
       <Collapsible.Panel className="grid gap-3">

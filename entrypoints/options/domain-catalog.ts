@@ -14,7 +14,7 @@ export interface DomainFilters {
   accountId: string;
   email: string;
 }
-export type ZoneResult = { zones: Zone[] } | { error: string };
+export type ZoneResult = { zones: Zone[] } | { error: string; accessDenied: boolean };
 
 const domainSortKey = "toolkitDomainSort";
 

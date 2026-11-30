@@ -142,6 +142,7 @@ const password = "toolkit test vault password";
 const denied = new Set();
 let delayOverlap = false;
 let navigationZoneResponse;
+const zoneDiscovery = new Map();
 let batchFailure = null;
 let exportFailure = false;
 const zoneFile = Buffer.from([
@@ -234,6 +235,8 @@ async function cloudflare(request) {
       if (body.name === "navigation.test") await navigationZoneResponse;
       return { result: zone };
     }
+    const respond = zoneDiscovery.get(token);
+    if (respond) return respond();
     const pages = token === firstToken ? [[zoneA], [zoneB, zoneEmpty, zoneDenied]]
       : token === bureauToken ? [[zoneB, ...onboardedZones.filter(({account}) => account.id === zoneB.account.id)]]
       : token === emptyToken ? [onboardedZones.filter(({account}) => account.id === emptyAccount.id)]
@@ -881,22 +884,28 @@ async function exerciseCompactRecords(tab) {
       await see(tab, fullText, `[role="dialog"][aria-label="Full record ${field}"]`);
       const inspection = await evaluate(tab.id, `(() => {
         const popup = document.querySelector('[role="dialog"]');
-        const selection = window.getSelection();
-        selection.selectAllChildren(popup);
+        const value = popup.querySelector("pre");
         const anchor = ${trigger}.getBoundingClientRect();
         const box = popup.getBoundingClientRect();
         return {
-          text: selection.toString(),
-          selectable: getComputedStyle(popup).userSelect !== "none",
+          text: value?.textContent,
+          selectable: value && getComputedStyle(value).userSelect !== "none",
           anchored: box.left < anchor.right && box.right > anchor.left &&
             Math.min(Math.abs(box.top - anchor.bottom), Math.abs(anchor.top - box.bottom)) <= 12,
           height: ${trigger}.closest("tr").getBoundingClientRect().height,
         };
       })()`);
-      assert.equal(inspection.text, fullText);
+      assert.equal(inspection.text, fullText, "The popover presents the full original value");
       assert(inspection.selectable && inspection.anchored, JSON.stringify(inspection));
       assert.equal(inspection.height, layout.heights[row - 1]);
-      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["Copy"] }, tab.id);
+      const popupScope = `[role="dialog"][aria-label="Full record ${field}"]`;
+      if (byPointer) await click(tab, "Copy", popupScope);
+      else {
+        await eventually("Copy receives keyboard focus", () => evaluate(tab.id,
+          `document.activeElement === ${buttons("Copy", popupScope)}[0] && document.activeElement.matches(":focus-visible")`));
+        await pressKey(tab.id, "Enter", 13);
+      }
+      await see(tab, "Copied", `${popupScope} [role="status"]`);
       const copied = await evaluate(tab.id, "navigator.clipboard.readText()");
       assert.equal(copied.replaceAll("\r\n", "\n"), fullText);
       await pressKey(tab.id, "Escape", 27);
@@ -1180,7 +1189,6 @@ async function domainRows(tab) {
 }
 
 async function exerciseDomainSort(tab, url) {
-  await click(tab, "Back to domains");
   await connect(tab, catalogEmailZ, catalogTokenZ);
   await see(tab, catalogEmailZ, "table");
   await connect(tab, catalogEmailA, catalogTokenA);
@@ -1456,6 +1464,10 @@ async function exerciseZoneFileImport(tab, pending) {
   }
   async function openImport() {
     await click(tab, "Import and Export");
+    await eventually("Import enabled after DNS records load", () => evaluate(tab.id, `(() => {
+      const item = ${buttons("Import DNS records", '[role="menu"]')}[0];
+      return item && item.getAttribute("aria-disabled") !== "true";
+    })()`));
     await click(tab, "Import DNS records", '[role="menu"]');
     await see(tab, bureauEmail, dialog);
     await see(tab, 'example.co.uk', dialog);
@@ -1548,7 +1560,7 @@ async function exerciseDomainCreation(tab, url) {
   await evaluate(tab.id, "history.back()");
   await see(tab, "Connections", "h1");
   pending.resolve();
-  await see(tab, "3 domains", "li");
+  await see(tab, "3 domains", "main ul");
   await click(tab, "Domains");
   await see(tab, "navigation.test", "table");
 
@@ -1600,15 +1612,15 @@ async function exerciseDomainCreation(tab, url) {
   await click(tab, "Refresh domains", setup);
   await see(tab, "Refresh domains", setup);
   await expectSetup(false);
-  denied.add(bureauToken);
+  zoneDiscovery.set(bureauToken, () => ({ networkError: true }));
   await click(tab, "Refresh domains", setup);
-  await see(tab, "denied access", `${setup} [role="alert"]`);
+  await see(tab, "Could not reach Cloudflare", `${setup} [role="alert"]`);
   await expectSetup(false);
-  denied.delete(bureauToken);
+  zoneDiscovery.delete(bureauToken);
   await click(tab, "Domain status Pending", setup);
   await expectSetup(true);
   onboardedZones.find(({ name }) => name === "example.co.uk").status = "active";
-  await click(tab, "Refresh domains", setup);
+  await click(tab, "Retry", setup);
   await see(tab, "Active", setup);
   await expectSetup(false);
   await evaluate(tab.id, `document.querySelector('${disclosure}').focus()`);
@@ -1718,7 +1730,7 @@ async function exerciseDashboardNavigation(url) {
   assert.equal(await evaluate(domains.id, "location.href"), url);
 
   const fresh = await openDashboard(url);
-  await see(fresh, "Domains", "h1");
+  await see(fresh, "Bureau", "table");
   await send("Target.closeTarget", { targetId: fresh.targetId });
   await click(connections, "Domains");
   await click(connections, "Connections");
@@ -1729,7 +1741,7 @@ async function exerciseDashboardNavigation(url) {
   }
   await fill(domains, "password", password);
   await click(domains, "Unlock vault");
-  for (const tab of [connections, domains]) await see(tab, "Domains", "h1");
+  for (const tab of [connections, domains]) await see(tab, "Bureau", "table");
   await evaluate(connections.id, "history.go(-2)");
   await eventually("discarded Connections history", async () => {
     const history = await send("Page.getNavigationHistory", {}, connections.id);
@@ -1739,6 +1751,162 @@ async function exerciseDashboardNavigation(url) {
   assert.equal(await evaluate(connections.id, "location.href"), url);
   for (const tab of [connections, domains]) await send("Target.closeTarget", { targetId: tab.targetId });
   console.log("dashboard navigation: independent reload, Back and Forward, base URL and cross-tab lock");
+}
+
+async function exerciseRecordsNavigation(url) {
+  const acme = await openDashboard(url);
+  const bureau = await openDashboard(url);
+  const recordsPath = ({ id }) => `/client/v4/zones/${id}/dns_records`;
+  const dialog = '[role="dialog"]';
+  await click(acme, zoneA.name);
+  await click(acme, secondEmail, dialog);
+  await see(acme, "CAA", "table");
+  await click(bureau, zoneB.name, undefined, 1);
+  await see(bureau, "198.51.100.1", "table");
+  const acmeUrl = await evaluate(acme.id, "location.href");
+  const bureauUrl = await evaluate(bureau.id, "location.href");
+  assert.notEqual(acmeUrl, url, "DNS Records has its own URL");
+  assert.notEqual(acmeUrl, bureauUrl, "same-name zones have different destinations");
+
+  await click(acme, "Edit A www.example.test");
+  await fill(acme, "content", "192.0.2.200");
+  const beforeReload = writes().length;
+  for (const [tab, zone, token, email, content] of [
+    [acme, zoneA, secondToken, secondEmail, "192.0.2.1"],
+    [bureau, zoneB, firstToken, firstEmail, "198.51.100.1"],
+  ]) {
+    const timeOrigin = await evaluate(tab.id, "performance.timeOrigin");
+    const beforeReads = requests.length;
+    const destination = await evaluate(tab.id, "decodeURIComponent(location.href)");
+    for (const sensitive of [email, token, password, "192.0.2.200"]) assert(!destination.includes(sensitive));
+    await send("Page.reload", {}, tab.id);
+    await eventually(`${zone.account.name} tab reloaded`, () => evaluate(tab.id, `performance.timeOrigin !== ${timeOrigin}`));
+    await see(tab, "DNS Records", "h1");
+    await see(tab, zone.name, "main");
+    await see(tab, zone.account.name, "main");
+    await see(tab, email, "main");
+    await see(tab, content, "table");
+    assert.equal(await evaluate(tab.id, 'document.querySelector("[role=dialog]")'), null);
+    const reads = requests.slice(beforeReads).filter(({ pathname }) => pathname === recordsPath(zone));
+    assert(reads.length && reads.every((request) => request.token === token));
+  }
+  assert.equal(writes().length, beforeReload);
+
+  for (const [tab, destination, email, content] of [
+    [acme, acmeUrl, secondEmail, "CAA"], [bureau, bureauUrl, firstEmail, "198.51.100.1"],
+  ]) {
+    await evaluate(tab.id, "history.back()");
+    await see(tab, "Domains", "h1");
+    await evaluate(tab.id, "history.forward()");
+    await see(tab, "DNS Records", "h1");
+    await see(tab, email, "main");
+    await see(tab, content, "table");
+    assert.equal(await evaluate(tab.id, "location.href"), destination);
+    await send("Target.closeTarget", { targetId: tab.targetId });
+  }
+  console.log("DNS Records navigation restores same-name zones, explicit credentials, and independent history without saving drafts");
+}
+
+async function exerciseRecordsRecovery(url) {
+  const tab = await openDashboard(url);
+  const controller = await openDashboard(url);
+  const zoneWithoutStatus = { ...zoneA, status: undefined };
+  await click(tab, zoneA.name);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, "CAA", "table");
+  const destination = await evaluate(tab.id, "location.href");
+  let beforeReads = requests.length;
+  const recordReads = () => requests.slice(beforeReads).filter(({ pathname }) => pathname.includes("/dns_records"));
+  const discovery = Promise.withResolvers();
+  zoneDiscovery.set(secondToken, () => discovery.promise);
+  await send("Page.reload", {}, tab.id);
+  await see(tab, "DNS Records", "h1");
+  await see(tab, "Loading domain", '[role="status"]');
+  assert.equal(await evaluate(tab.id, "location.href"), destination);
+  assert.deepEqual(recordReads(), []);
+  zoneDiscovery.delete(secondToken);
+  discovery.resolve({ result: [zoneA] });
+  await see(tab, "CAA", "table");
+  assert(recordReads().length && recordReads().every(({ token }) => token === secondToken));
+
+  for (const [response, message] of [
+    [{ networkError: true }, "Could not reach Cloudflare"],
+    [{ status: 503, code: 10000 }, "Cloudflare rejected the request (503, code 10000)."],
+  ]) {
+    beforeReads = requests.length;
+    zoneDiscovery.set(secondToken, () => response);
+    await send("Page.reload", {}, tab.id);
+    await see(tab, message, '[role="alert"]');
+    await see(tab, "DNS Records", "h1");
+    assert.equal(await evaluate(tab.id, "location.href"), destination);
+    assert.deepEqual(recordReads(), []);
+    zoneDiscovery.set(secondToken, () => ({ result: [zoneWithoutStatus] }));
+    await click(tab, "Retry");
+    await see(tab, "CAA", "table");
+    zoneDiscovery.delete(secondToken);
+    assert(recordReads().length && recordReads().every(({ token }) => token === secondToken));
+  }
+
+  beforeReads = requests.length;
+  const beforeWrites = writes().length;
+  await setRowSelected(tab, `Select A ${original.name}`, true);
+  await click(tab, `Edit A ${original.name}`);
+  await fill(tab, "content", "192.0.2.200");
+  zoneDiscovery.set(secondToken, () => ({ networkError: true }));
+  await connect(controller, bureauEmail, bureauToken, { account: true });
+  await see(tab, "Could not reach Cloudflare", 'main [role="alert"]');
+  assert.equal(await evaluate(tab.id, `document.querySelector('[role="dialog"] input[name="content"]')?.value`), "192.0.2.200");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+  assert.equal(await evaluate(tab.id, "location.href"), destination);
+  assert.deepEqual(recordReads(), []);
+  assert.equal(writes().length, beforeWrites);
+  await click(tab, "Cancel", '[role="dialog"]');
+  zoneDiscovery.delete(secondToken);
+  await click(tab, "Retry");
+  await eventually("discovery retry succeeded", () => evaluate(tab.id, `${buttons("Refresh domains")}.length === 1`));
+  await see(tab, "CAA", "table");
+  assert.equal(await evaluate(tab.id, 'document.querySelectorAll("tbody input[type=checkbox]:checked").length'), 1);
+
+  for (const response of [{ result: [] }, { status: 200, code: 10000 }]) {
+    beforeReads = requests.length;
+    zoneDiscovery.set(secondToken, () => response);
+    await send("Page.reload", {}, tab.id);
+    await see(tab, "Domains", "h1");
+    await see(tab, "This domain is no longer available", '[role="alert"]');
+    await eventually("lost access clears the destination", () => evaluate(tab.id, "location.href").then(href => href === url));
+    assert.deepEqual(recordReads(), []);
+    await click(tab, zoneA.name);
+    await see(tab, firstEmail, "main");
+    await see(tab, "CAA", "table");
+    zoneDiscovery.delete(secondToken);
+    await click(tab, "Back to domains");
+    await click(tab, "Refresh domains");
+    await see(tab, secondEmail, "table");
+    await click(tab, zoneA.name);
+    await click(tab, secondEmail, '[role="dialog"]');
+    await see(tab, secondEmail, "main");
+    await see(tab, "CAA", "table");
+  }
+
+  await fill(tab, "domainSearch", zoneB.name);
+  await eventually("same-name domains in search", async () => (await searchOptions(tab)).length === 2);
+  await clickElement(tab, '[role="listbox"] [role="option"]', 1);
+  await see(tab, "Choose a connection", '[role="dialog"]');
+  await see(tab, bureauEmail, '[role="dialog"]');
+  beforeReads = requests.length;
+  await click(controller, "Connections");
+  await removeConnectionRow(controller, secondEmail);
+  await see(tab, "Domains", "h1");
+  await see(tab, "selected connection was removed", '[role="alert"]');
+  await eventually("removed connection clears the destination", () => evaluate(tab.id, "location.href").then(href => href === url));
+  await eventually("unrelated connection chooser dismissed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+  assert.deepEqual(recordReads(), []);
+  await send("Target.closeTarget", { targetId: tab.targetId });
+  await removeConnectionRow(controller, bureauEmail);
+  await connect(controller, secondEmail, secondToken, { account: true });
+  await see(controller, "1 domain", "main ul");
+  await send("Target.closeTarget", { targetId: controller.targetId });
+  console.log("DNS Records waits for discovery, preserves drafts on temporary failures, and dismisses choosers when access is lost");
 }
 
 async function exerciseDashboard(output, url) {
@@ -1765,6 +1933,9 @@ async function exerciseDashboard(output, url) {
   await exerciseBulkProxy(first);
   await exerciseBulkDelete(first);
   zoneRecords.set(zoneA.id, [original, similar, caa]);
+  await click(first, "Back to domains");
+  await exerciseRecordsNavigation(url);
+  await exerciseRecordsRecovery(url);
   first = await exerciseDomainSort(first, url);
   first = await exerciseDomainFilters(first, url);
   await exerciseDomainSearch(first);
@@ -1852,6 +2023,7 @@ async function exerciseDashboard(output, url) {
   await click(other, "Lock vault");
   for (const tab of [next, other]) {
     await see(tab, "Unlock your vault", "h1");
+    assert.equal(await evaluate(tab.id, "location.href"), url);
     assert.equal(await evaluate(tab.id, 'document.body.textContent.includes("second@example.test")'), false);
   }
   assert.equal(await evaluate(next.id, 'document.querySelector("[role=dialog]")'), null);
@@ -1861,6 +2033,7 @@ async function exerciseDashboard(output, url) {
   await see(other, "Incorrect vault password", '[role="alert"]');
   await fill(other, "password", password);
   await click(other, "Unlock vault");
+  await see(next, "Domains", "h1");
   await see(next, secondEmail, "table");
 
   await chrome.close();
@@ -1899,7 +2072,7 @@ try {
   assert.equal(manifest.options_ui?.open_in_tab, true);
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
-  for (const method of ['keyboard', 'mouse']) {
+  for (const method of ['mouse', 'keyboard']) {
     await send('Target.activateTarget', { targetId });
     await send('Extensions.triggerAction', { id: extensionId, targetId: tabTargetId });
     const popup = await eventually('the real toolbar popup', async () => (await targets()).find(target => target.url === popupUrl));
