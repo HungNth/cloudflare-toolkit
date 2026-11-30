@@ -1591,21 +1591,75 @@ async function exerciseDomainCreation(tab, url) {
   await exerciseZoneFileImport(tab, true);
   const origin = await evaluate(tab.id, "location.origin");
   await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
-  for (const hostname of nameservers) {
-    await click(tab, `Copy ${hostname}`, setup);
-    await see(tab, "Copied", `${setup} li:has(button[aria-label="Copy ${hostname}"])`);
+  const copyButtons = `${setup} li button`;
+  const readCopyButtons = () => evaluate(tab.id, `[...document.querySelectorAll('${copyButtons}')].map(button => ({
+    label: button.textContent.trim(),
+    name: button.getAttribute("aria-label"),
+    width: button.getBoundingClientRect().width,
+    height: button.getBoundingClientRect().height,
+    fontSize: getComputedStyle(button).fontSize,
+    color: getComputedStyle(button.firstElementChild ?? button).color
+  }))`);
+  const initialCopyButtons = await readCopyButtons();
+  assert.deepEqual(initialCopyButtons.map(({ label, name, height, fontSize }) => ({ label, name, height, fontSize })),
+    nameservers.map(hostname => ({ label: "Copy", name: `Copy ${hostname}`, height: 24, fontSize: "12px" })));
+
+  async function expectCopied(index) {
+    const hostname = nameservers[index];
+    await see(tab, `Copied ${hostname}`, `${setup} [role="status"]:not(button *)`);
+    const current = await readCopyButtons();
+    assert.deepEqual(current.map(({ label, name, width }) => ({ label, name, width })),
+      nameservers.map((name, i) => ({
+        label: i === index ? "Copied" : "Copy",
+        name: `${i === index ? "Copied" : "Copy"} ${name}`,
+        width: initialCopyButtons[i].width,
+      })));
+    assert.equal(current[index].color, "oklch(0.448 0.119 151.328)");
     assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), hostname);
-    assert.equal(await evaluate(tab.id,
-      `[...document.querySelectorAll('${setup} li')].filter(row => row.innerText.includes("Copied")).length`), 1);
   }
-  await evaluate(tab.id, `navigator.clipboard.writeText = async () => {
-    throw new DOMException("Clipboard unavailable", "NotAllowedError");
-  }`);
+
   await click(tab, `Copy ${nameservers[0]}`, setup);
+  await expectCopied(0);
+  await pressKey(tab.id, "Tab", 9);
+  const keyboardCopyFocused = () => evaluate(tab.id, `(() => {
+    const button = document.querySelectorAll('${copyButtons}')[1];
+    return button === document.activeElement && button.matches(":focus-visible") &&
+      getComputedStyle(button).outlineStyle === "solid";
+  })()`);
+  assert(await keyboardCopyFocused());
+  await evaluate(tab.id, `(() => {
+    const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+    const { promise, resolve } = Promise.withResolvers();
+    window.finishNameserverCopy = resolve;
+    navigator.clipboard.writeText = hostname => Promise.all([writeText(hostname), promise]);
+  })()`);
+  await pressKey(tab.id, "Enter", 13);
+  assert(await keyboardCopyFocused());
+  assert.equal((await readCopyButtons())[1].label, "Copy");
+  await evaluate(tab.id, `window.finishNameserverCopy();
+    delete window.finishNameserverCopy;
+    delete navigator.clipboard.writeText`);
+  await expectCopied(1);
+  assert(await keyboardCopyFocused());
+
+  await delay(1100);
+  await pressKey(tab.id, "Enter", 13);
+  await expectCopied(1);
+  await delay(1100);
+  assert.equal((await readCopyButtons())[1].label, "Copied");
+  await eventually("nameserver button returns to Copy", async () =>
+    (await readCopyButtons())[1].label === "Copy");
+  const { targetId: foregroundTab } = await send("Target.createTarget", { url: "about:blank" });
+  await send("Target.activateTarget", { targetId: foregroundTab });
+  await eventually("dashboard loses focus", () => evaluate(tab.id, "!document.hasFocus()"));
+  await evaluate(tab.id, `document.querySelector('${copyButtons}').click()`);
   await see(tab, "Could not copy nameserver", `${setup} [role="alert"]`);
+  assert.deepEqual(await readCopyButtons(), initialCopyButtons);
+  await send("Target.closeTarget", { targetId: foregroundTab });
+  await send("Target.activateTarget", { targetId: tab.targetId });
   assert.equal(await evaluate(tab.id, "navigator.clipboard.readText()"), nameservers[1]);
-  await evaluate(tab.id, "delete navigator.clipboard.writeText");
   await send("Browser.resetPermissions");
+  console.log("Compact nameserver buttons keep their width and focus, copy exact values, reset, and report clipboard rejection");
   assert.equal(await evaluate(tab.id, 'document.querySelector("main a[href*=dns]").href'), `https://dash.cloudflare.com/${zoneB.account.id}/example.co.uk/dns/records`);
   await click(tab, "Domain status Pending", setup);
   await expectSetup(false);

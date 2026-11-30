@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -84,8 +84,17 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
   refreshing: boolean;
   refreshError?: string;
 }) {
-  const [copied, setCopied] = useState<string>();
+  const [copied, setCopied] = useState<{ nameserver: string }>();
   const { busy, error, run } = useAction();
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => {
+      setCopied((current) => current === copied ? undefined : current);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   const refreshButton = (
     <Button type="button" variant="outline" disabled={refreshing} onClick={refresh}>
       {refreshing ? "Refreshing…" : refreshError ? "Retry" : "Refresh domains"}
@@ -121,18 +130,29 @@ export function DomainSetup({ zone, refresh, refreshing, refreshError }: {
             <div className="grid gap-2 text-sm">
               <h2 className="font-semibold">Cloudflare nameservers</h2>
               <ul className="grid gap-1">
-                {nameservers.map((nameserver) => (
-                  <li key={nameserver} className="flex flex-wrap items-center gap-2">
-                    <span className="wrap-anywhere font-mono text-xs">{nameserver}</span>
-                    <Button type="button" variant="outline" aria-label={`Copy ${nameserver}`} disabled={busy}
-                      onClick={() => void run(async () => {
-                        await navigator.clipboard.writeText(nameserver);
-                        setCopied(nameserver);
-                      })}>Copy</Button>
-                    <span role="status">{copied === nameserver && "Copied"}</span>
-                  </li>
-                ))}
+                {nameservers.map((nameserver) => {
+                  const confirmed = copied?.nameserver === nameserver;
+                  return (
+                    <li key={nameserver} className="flex flex-wrap items-center gap-2">
+                      <span className="wrap-anywhere font-mono text-xs">{nameserver}</span>
+                      <Button type="button" variant="outline" size="xs" className="w-16"
+                        aria-label={`${confirmed ? "Copied" : "Copy"} ${nameserver}`}
+                        disabled={busy} focusableWhenDisabled onClick={() => void run(async () => {
+                          try {
+                            await navigator.clipboard.writeText(nameserver);
+                            setCopied({ nameserver });
+                          } catch (error) {
+                            setCopied((current) => current?.nameserver === nameserver ? undefined : current);
+                            throw error;
+                          }
+                        })}>
+                        {confirmed ? <span className="text-green-800">Copied</span> : "Copy"}
+                      </Button>
+                    </li>
+                  );
+                })}
               </ul>
+              <span role="status" className="sr-only">{copied && !busy && !error && `Copied ${copied.nameserver}`}</span>
             </div>
           </>
         )}
