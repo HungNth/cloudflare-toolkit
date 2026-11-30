@@ -439,13 +439,15 @@ The popup action **Open Cloudflare Toolkit** opens the options page. Use the sam
 
 Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, **Settings**, and **DNS Records**. Order the navigation **Domains**, **Connections**, **Settings**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
 
-On Vault setup, offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. After a successful restore, open **Domains** in every Options tab and use the backup password for future unlocks.
-
 On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance section. Remember one preference per Chrome profile and update all open Toolkit views immediately, including the popup and Vault screens. **System** is the default and follows changes to the system appearance while the extension is open. Use warm charcoal surfaces in dark mode. Brighten status text and links for dark surfaces and use the error text color to outline destructive buttons.
 
 Place a **Theme** icon button at the right of each header, including Vault setup and unlock. Use a monitor for **System**, a moon for **Dark**, and a sun for **Light**. Open a keyboard-accessible menu with a checkmark beside the saved preference. A dark system appearance keeps **System** checked when that is the saved preference.
 
-On **Settings**, place **Export backup** and **Restore from backup** in the **Toolkit backup** section. Require the current Vault password before downloading an encrypted backup. For replacement, open the backup with its password, then show the counts of saved and incoming Connections. Warn that all dashboard tabs will return to **Domains** and lose unsaved edits and selections. Focus **Cancel** when the confirmation opens and require the current Vault password to **Replace vault**. A successful restore starts a new unlocked session. A failed or canceled restore preserves the current session and work in other tabs.
+On **Settings**, place **Export backup** and **Restore from backup** in the **Toolkit backup** section. Ask for the current Vault password again before downloading an encrypted backup. To restore into an existing Vault, open the backup with its password and show the counts of saved and incoming Connections. Warn that all open dashboard tabs will return to **Domains** and lose unsaved edits and row selections. Focus **Cancel** when the confirmation opens and require the destination Vault password to **Replace vault**. Keep that password for future unlocks.
+
+On Vault setup, offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. Use the backup password for future unlocks on the new profile.
+
+A successful restore starts a new unlocked Vault session and returns all open dashboard tabs to **Domains**, where they show the domains accessible through the restored Connections. If the file is unreadable, a password is incorrect, or the restore fails or is canceled, preserve the current Vault, preferences, session, and work in other tabs.
 
 Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts.
 
