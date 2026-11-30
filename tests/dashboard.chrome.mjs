@@ -3033,6 +3033,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   assert.equal(afterReset.toolkitTheme, "dark");
   assert.deepEqual(Object.keys(afterReset).filter((key) => key !== "toolkitDomainSort" && key !== "toolkitTheme"), []);
   console.log("overlap, replacement, local removal, encrypted storage, shared lock, password rejection, Chrome restart and vault reset");
+  denied.delete(firstToken);
   return backupPath;
 }
 
@@ -3130,7 +3131,7 @@ try {
           style: style.outlineStyle };
       })()`);
       assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(23, 23, 23)', style: 'solid' });
-      await send('Target.closeTarget', { targetId: options.targetId });
+      assert.equal(await evaluate(options.id, 'document.hasFocus()'), false);
       await pressKey(sessionId, 'Enter', 13);
     } else {
       const { x, y } = details;
@@ -3139,10 +3140,13 @@ try {
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', x, y, clickCount: 1 }, sessionId);
     }
 
-    const opened = await eventually('a new Toolkit options tab', async () => (await targets()).find(target =>
-      target.type === 'page' && target.targetId !== targetId && target.url.startsWith(dashboardUrl)
-    ));
-    console.log(`${method}: toolbar popup opened, Toolkit opened in a new tab`);
+    const opened = options
+      ? await eventually('the existing Toolkit options tab focused', async () =>
+        (await evaluate(options.id, 'document.hasFocus()')) && options)
+      : await eventually('a new Toolkit options tab', async () => (await targets()).find(target =>
+        target.type === 'page' && target.targetId !== targetId && target.url.startsWith(dashboardUrl)
+      ));
+    console.log(`${method}: toolbar popup opened, Toolkit options tab activated`);
     assert((await targets()).some(target => target.targetId === targetId && target.url.startsWith('data:')));
     await send('Target.closeTarget', { targetId: opened.targetId });
     const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
