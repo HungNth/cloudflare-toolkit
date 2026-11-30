@@ -2168,6 +2168,204 @@ async function restartWithExtension(output, url, userDataDir) {
   assert(url.startsWith(`chrome-extension://${id}/`));
 }
 
+async function exerciseVaultPasswordChange(output, url) {
+  const userDataDir = resolve(profile, "password-change-profile");
+  await restartWithExtension(output, url, userDataDir);
+  const settings = await openDashboard(url);
+  await see(settings, "Set up your vault", "h1");
+  await fill(settings, "password", password);
+  await fill(settings, "confirmation", password);
+  await click(settings, "Create vault");
+  await connect(settings, secondEmail, secondToken, { account: true });
+  await selectOption(settings, "sort", "email");
+  await click(settings, "Settings");
+  await selectOption(settings, "theme", "dark");
+  await expectAppearance(settings, "dark");
+  const dialog = '[role="dialog"]';
+  const alert = `${dialog} [role="alert"]`;
+  const newPassword = "new vault 12";
+  const before = await downloadToolkitBackup(settings, resolve(profile, "before-password-change"));
+  assert.deepEqual(await evaluate(settings.id, '[...document.querySelectorAll("main section h2")].map(heading => heading.textContent)'),
+    ["Appearance", "Vault password", "Toolkit backup"]);
+
+  async function enterChange(tab, current, next, confirmation = next) {
+    await click(tab, "Change vault password", "section");
+    await see(tab, "Change vault password", dialog);
+    await see(tab, "Existing backups still need the password used to export them.", dialog);
+    await see(tab, "Future exports will use your new password.", dialog);
+    await fill(tab, "currentPassword", current);
+    await fill(tab, "newPassword", next);
+    await fill(tab, "confirmation", confirmation);
+  }
+
+  async function unlock(tab, rejected, accepted) {
+    await see(tab, "Unlock your vault", "h1");
+    await fill(tab, "password", rejected);
+    await click(tab, "Unlock vault");
+    await see(tab, "Incorrect vault password.", '[role="alert"]');
+    await fill(tab, "password", accepted);
+    await click(tab, "Unlock vault");
+    await see(tab, secondEmail, "table");
+  }
+
+  zoneRecords.set(zoneA.id, [original, caa]);
+  const editor = await openDashboard(url);
+  let draftContent = "192.0.2.212";
+  async function startDnsEdit() {
+    await send("Target.activateTarget", { targetId: editor.targetId });
+    await click(editor, zoneA.name);
+    await see(editor, "CAA", "table");
+    await setRowSelected(editor, `Select A ${original.name}`, true);
+    await click(editor, `Edit A ${original.name}`);
+    await fill(editor, "content", draftContent);
+    await send("Target.activateTarget", { targetId: settings.targetId });
+    return await evaluate(editor.id, "location.href");
+  }
+
+  async function stillEditing(location) {
+    assert.equal(await evaluate(editor.id, "location.href"), location);
+    assert.equal(await evaluate(editor.id, 'document.querySelector(\'input[name="content"]\')?.value'), draftContent);
+    assert.equal(await evaluate(editor.id, 'document.querySelectorAll("tbody input:checked").length'), 1);
+  }
+
+  const editingLocation = await startDnsEdit();
+  for (const [current, next, confirmation, error] of [
+    ["wrong password", newPassword, newPassword, "Incorrect vault password."],
+    [password, password, password, "Choose a different Vault password."],
+    [password, "short", "short", "Use at least 12 characters"],
+    [password, newPassword, password, "The new passwords do not match."],
+  ]) {
+    await enterChange(settings, current, next, confirmation);
+    await click(settings, "Change vault password", dialog);
+    await see(settings, error, alert);
+    await click(settings, "Cancel", dialog);
+    await stillEditing(editingLocation);
+  }
+  await enterChange(settings, password, newPassword);
+  await click(settings, "Cancel", dialog);
+  await stillEditing(editingLocation);
+
+  for (const area of ["session", "local"]) {
+    await enterChange(settings, password, newPassword);
+    const storage = `chrome.storage.${area}`;
+    await evaluate(settings.id, `(() => {
+      const set = ${storage}.set;
+      ${storage}.set = (...args) => {
+        ${storage}.set = set;
+        return Promise.reject(new Error("Simulated storage write failure"));
+      };
+    })()`);
+    await click(settings, "Change vault password", dialog);
+    await see(settings, "Could not change the Vault password.", alert);
+    await stillEditing(editingLocation);
+    await click(settings, "Cancel", dialog);
+  }
+  await send("Target.activateTarget", { targetId: editor.targetId });
+  await click(editor, "Save record", dialog);
+  await see(editor, draftContent, "table");
+  await send("Target.activateTarget", { targetId: settings.targetId });
+  await click(settings, "Lock vault");
+  await unlock(settings, newPassword, password);
+  draftContent = "192.0.2.213";
+  const nextEditingLocation = await startDnsEdit();
+  await click(settings, "Settings");
+
+  const connections = await openDashboard(url);
+  await click(connections, "Connections");
+  await click(connections, "Add connection");
+  await fill(connections, "email", firstEmail);
+  await fill(connections, "token", firstToken);
+  await selectOption(connections, "tokenType", "user");
+  await send("Target.activateTarget", { targetId: settings.targetId });
+  await enterChange(settings, password, newPassword);
+  await evaluate(settings.id, `void navigator.locks.request("toolkitVault",
+    () => new Promise(resolve => { window.releaseVaultTestLock = resolve; }))`);
+  await eventually("test holds Vault write lock", () => evaluate(settings.id, "Boolean(window.releaseVaultTestLock)"));
+  await click(settings, "Change vault password", dialog);
+  await see(settings, "Changing", dialog);
+  await send("Target.activateTarget", { targetId: connections.targetId });
+  await click(connections, "Save connection", dialog);
+  await eventually("password change and Connection save queued", () => evaluate(settings.id,
+    'navigator.locks.query().then(({pending}) => pending.filter(lock => lock.name === "toolkitVault").length === 2)'));
+  await evaluate(settings.id, "window.releaseVaultTestLock()");
+  await see(connections, firstEmail, "main");
+  await send("Target.activateTarget", { targetId: settings.targetId });
+  await see(settings, "Vault password changed.", '[role="status"]');
+  await see(settings, "Settings", "h1");
+  await expectAppearance(settings, "dark");
+  await stillEditing(nextEditingLocation);
+  await send("Target.activateTarget", { targetId: editor.targetId });
+  await click(editor, "Save record", dialog);
+  await see(editor, draftContent, "table");
+  assert.equal(writes().at(-1).token, secondToken);
+  await send("Target.activateTarget", { targetId: settings.targetId });
+
+  await click(settings, "Export backup");
+  await fill(settings, "password", password);
+  await click(settings, "Download backup", dialog);
+  await see(settings, "Incorrect vault password.", alert);
+  await click(settings, "Cancel", dialog);
+  const after = await downloadToolkitBackup(settings, resolve(profile, "after-password-change"), newPassword);
+  await click(settings, "Lock vault");
+  await unlock(settings, password, newPassword);
+  await see(settings, firstEmail, "table");
+  await restartWithExtension(output, url, userDataDir);
+  const restarted = await openDashboard(url);
+  await unlock(restarted, password, newPassword);
+  await see(restarted, firstEmail, "table");
+
+  await click(restarted, "Settings");
+  await click(restarted, "Restore from backup");
+  await chooseToolkitBackup(restarted, before);
+  await fill(restarted, "backupPassword", password);
+  await click(restarted, "Preview restore", dialog);
+  const confirm = '[role="alertdialog"]';
+  await see(restarted, "Replace this Vault?", confirm);
+  const rotation = await openDashboard(url);
+  await see(rotation, firstEmail, "table");
+  await see(rotation, secondEmail, "table");
+  await click(rotation, "Settings");
+  const finalPassword = "final vault password";
+  await enterChange(rotation, newPassword, finalPassword);
+  const beforeRotation = requests.length;
+  await click(rotation, "Change vault password", dialog);
+  await see(rotation, "Vault password changed.", '[role="status"]');
+  await send("Target.activateTarget", { targetId: restarted.targetId });
+  await fill(restarted, "destinationPassword", newPassword);
+  await click(restarted, "Replace vault", confirm);
+  await see(restarted, "Incorrect vault password.", `${confirm} [role="alert"]`);
+  assert.equal(requests.slice(beforeRotation).filter(({ pathname }) => pathname === "/client/v4/zones").length, 0,
+    "Password rotation alone must not reload the domain lists");
+  await fill(restarted, "destinationPassword", finalPassword);
+  await click(restarted, "Replace vault", confirm);
+  await see(restarted, "Domains", "h1");
+  await see(restarted, secondEmail, "table");
+  assert(!await evaluate(restarted.id, `document.querySelector("table")?.textContent.includes(${JSON.stringify(firstEmail)})`));
+  await click(restarted, "Lock vault");
+  await unlock(restarted, newPassword, finalPassword);
+
+  for (const [label, file, accepted, rejected] of [
+    ["before", before, password, newPassword],
+    ["after", after, newPassword, password],
+  ]) {
+    await restartWithExtension(output, url, resolve(profile, `restore-${label}-change`));
+    const restored = await openDashboard(url);
+    await click(restored, "Restore from backup");
+    await chooseToolkitBackup(restored, file);
+    await fill(restored, "backupPassword", rejected);
+    await click(restored, "Restore backup", dialog);
+    await see(restored, "Could not unlock this backup.", alert);
+    await fill(restored, "backupPassword", accepted);
+    await click(restored, "Restore backup", dialog);
+    await see(restored, secondEmail, "table");
+    if (label === "after") await see(restored, firstEmail, "table");
+    assert.equal(await evaluate(restored.id, `document.querySelector("table")?.textContent.includes(${JSON.stringify(firstEmail)})`), label === "after");
+    await expectAppearance(restored, "dark");
+    assert.equal(await evaluate(restored.id, 'document.querySelector(\'select[name="sort"]\')?.value'), "email");
+  }
+  console.log("Vault password change: validation, failed writes, multi-tab DNS draft, concurrent Connection save, lock and restart, and backups with each export-time password");
+}
+
 async function exerciseFreshBackupRestore(output, url, backupPath) {
   const userDataDir = resolve(profile, "fresh-restore-profile");
   await restartWithExtension(output, url, userDataDir);
@@ -3276,8 +3474,9 @@ try {
 
   const freshRestoreOnly = process.argv.includes("--fresh-restore");
   const replaceRestoreOnly = process.argv.includes("--replace-restore");
+  const passwordOnly = process.argv.includes("--vault-password");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
-  for (const method of restoreOnly ? [] : ['mouse', 'keyboard']) {
+  for (const method of restoreOnly || passwordOnly ? [] : ['mouse', 'keyboard']) {
     const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
     if (options) {
       await see(options, 'Set up your vault', 'h1');
@@ -3379,11 +3578,14 @@ try {
     if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
     await eventually('toolbar popup closed', async () => !(await targets()).some(target => target.targetId === popup.targetId));
   }
-  const backupPath = restoreOnly
-    ? await createToolkitBackupFixture(dashboardUrl)
-    : await exerciseDashboard(output, dashboardUrl, popupUrl);
-  if (!restoreOnly || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
-  if (!restoreOnly || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
+  if (!passwordOnly) {
+    const backupPath = restoreOnly
+      ? await createToolkitBackupFixture(dashboardUrl)
+      : await exerciseDashboard(output, dashboardUrl, popupUrl);
+    if (!restoreOnly || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
+    if (!restoreOnly || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
+  }
+  if (!restoreOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

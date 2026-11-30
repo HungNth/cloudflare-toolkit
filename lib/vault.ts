@@ -22,6 +22,7 @@ interface UnlockSession {
   id: string;
   key: string;
   salt: string;
+  pendingKey?: Pick<UnlockSession, "key" | "salt">;
 }
 
 interface BackupPayload {
@@ -35,6 +36,9 @@ const sessionKey = "toolkitUnlock";
 const backupFormat = "cloudflare-toolkit-backup";
 const backupVersion = 1;
 const maxBackupSize = 16 * 1024 * 1024;
+export const minVaultPasswordLength = 12;
+
+type StorageChange = { oldValue?: unknown; newValue?: unknown };
 
 export type VaultState =
   | { status: "new" | "locked" }
@@ -97,7 +101,8 @@ async function storedVault(): Promise<EncryptedVault | undefined> {
 async function session(vault: EncryptedVault | undefined): Promise<UnlockSession | undefined> {
   if (!vault) return;
   const unlock = (await browser.storage.session.get(sessionKey))[sessionKey] as UnlockSession | undefined;
-  return unlock?.salt === vault.salt ? unlock : undefined;
+  if (unlock?.salt === vault.salt) return { id: unlock.id, key: unlock.key, salt: unlock.salt };
+  if (unlock?.pendingKey?.salt === vault.salt) return { id: unlock.id, ...unlock.pendingKey };
 }
 
 async function startSession(salt: string, key: string) {
@@ -144,12 +149,25 @@ export function readVault(): Promise<VaultState> {
 
 export function watchVault(listener: () => void) {
   const onChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
-    if ((area === "session" && changes[sessionKey]) || (area === "local" && changes[vaultKey])) {
-      listener();
+    if (area === "session" && sessionChanged(changes[sessionKey])) listener();
+    const change = changes[vaultKey];
+    if (area === "local" && change) {
+      const previous = change.oldValue as EncryptedVault | undefined;
+      const current = change.newValue as EncryptedVault | undefined;
+      // Password changes rotate the salt without changing the Connections.
+      if (!previous || !current || previous.salt === current.salt || previous.restoreRevision !== current.restoreRevision) {
+        listener();
+      }
     }
   };
   browser.storage.onChanged.addListener(onChanged);
   return () => browser.storage.onChanged.removeListener(onChanged);
+}
+
+function sessionChanged(change?: StorageChange) {
+  const previous = change?.oldValue as UnlockSession | undefined;
+  const current = change?.newValue as UnlockSession | undefined;
+  return previous?.id !== current?.id;
 }
 
 export function openVault(password: string, create: boolean) {
@@ -179,6 +197,34 @@ export function exportBackup(sessionId: string, password: string): Promise<strin
       domainSort: isDomainSort(domainSort) ? domainSort : "name",
     });
     return JSON.stringify({ format: backupFormat, version: backupVersion, ...encrypted });
+  });
+}
+
+export async function changeVaultPassword(sessionId: string, currentPassword: string, newPassword: string) {
+  if (newPassword.length < minVaultPasswordLength) {
+    throw new Error(`Use at least ${minVaultPasswordLength} characters for the new password.`);
+  }
+  if (newPassword === currentPassword) throw new Error("Choose a different Vault password.");
+
+  return exclusive(async () => {
+    const { vault, unlock } = await requireUnlockedVault(sessionId);
+    const { credentials } = await verifyPassword(vault, currentPassword);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await passwordKey(newPassword, salt);
+    const next = { id: unlock.id, salt: salt.toBase64(), key };
+    try {
+      // The committed Vault salt selects the active key even if the tab closes between writes.
+      await browser.storage.session.set({ [sessionKey]: { ...unlock, pendingKey: { salt: next.salt, key } } });
+      try {
+        await save({ salt: next.salt, restoreRevision: vault.restoreRevision }, key, credentials);
+      } catch (error) {
+        await browser.storage.session.set({ [sessionKey]: unlock }).catch(() => {});
+        throw error;
+      }
+    } catch {
+      throw new Error("Could not change the Vault password. Try again.");
+    }
+    await browser.storage.session.set({ [sessionKey]: next }).catch(() => {});
   });
 }
 
@@ -260,20 +306,21 @@ export async function restoreNewVault(file: File, password: string) {
 }
 
 export async function previewBackupReplacement(sessionId: string, file: File, password: string) {
-  const [backup, { vault: { ciphertext }, credentials }] = await Promise.all([
+  const [backup, { credentials }] = await Promise.all([
     readBackup(file, password),
     exclusive(() => requireVault(sessionId)),
   ]);
+  const originalDigest = await connectionsDigest(credentials);
 
   return {
     existing: credentials.length,
     incoming: backup.connections.length,
     confirm: (password: string) => exclusive(async () => {
       const { vault } = await requireUnlockedVault(sessionId);
-      if (vault.ciphertext !== ciphertext) {
+      const { key, credentials: savedConnections } = await verifyPassword(vault, password);
+      if (await connectionsDigest(savedConnections) !== originalDigest) {
         throw new Error("Connections changed in another tab. Cancel and preview the backup again.");
       }
-      const { key } = await verifyPassword(vault, password);
       const replacement = await encrypt(vault.salt, key, backup.connections);
       // Tie session invalidation to the same commit as the restored data.
       replacement.restoreRevision = crypto.randomUUID();
@@ -284,6 +331,11 @@ export async function previewBackupReplacement(sessionId: string, file: File, pa
       }
     }),
   };
+}
+
+async function connectionsDigest(credentials: Credential[]) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(credentials)));
+  return new Uint8Array(hash).toBase64();
 }
 
 export type BackupReplacement = Awaited<ReturnType<typeof previewBackupReplacement>>;
@@ -334,7 +386,7 @@ async function withConnection<T>(sessionId: string, connectionId: string, reques
   const controller = new AbortController();
   let activeVault: EncryptedVault | undefined;
   const onChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
-    if (area === "session" && changes[sessionKey]) controller.abort();
+    if (area === "session" && sessionChanged(changes[sessionKey])) controller.abort();
     if (area === "local" && changes[vaultKey] && activeVault) {
       const change = changes[vaultKey];
       const previous = change.oldValue as EncryptedVault | undefined;
