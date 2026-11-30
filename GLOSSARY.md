@@ -60,6 +60,10 @@ Access to Cloudflare through one **User API Token** or one **Account API Token**
 
 The password-protected collection of saved **Connections** on a Chrome profile, including their API tokens and **Management emails**.
 
+**Vault password**
+
+The password that unlocks a profile's **Vault**. Each **Toolkit backup** uses the Vault password in effect when the user exported it.
+
 **Toolkit backup**
 
 A password-encrypted copy of a profile's **Vault** and saved Toolkit preferences, used to restore them on the same or another Chrome profile.

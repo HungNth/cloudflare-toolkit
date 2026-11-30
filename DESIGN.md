@@ -368,6 +368,10 @@ On **Settings**, offer **System**, **Dark**, and **Light** in the Appearance sec
 
 Place a **Theme** icon button (`8px` radius) at the right of each header, including Vault setup and unlock. Use a monitor for **System**, a moon for **Dark**, and a sun for **Light**. Open a keyboard-accessible menu with a checkmark beside the saved preference. A dark system appearance keeps **System** checked when that is the saved preference.
 
+Between **Appearance** and **Toolkit backup**, place a **Vault password** section with a **Change vault password** button. Its dialog asks for the current password, the new password, and confirmation of the new password. Verify the current password even when the Vault is unlocked. Require at least 12 characters for the new password, a different value from the current password, and an exact confirmation match. Before submission, explain that existing backup files still require the password used to export them. Future exports use the new password.
+
+After a successful change, keep the Vault unlocked across open Toolkit tabs and preserve their current pages, selections, and unsaved edits. Keep all saved Connections and their API tokens. Require the new password at the next unlock. Canceling or failing to save preserves the previous password, Vault contents, and session.
+
 On **Settings**, place **Export backup** and **Restore from backup** in the **Toolkit backup** section. Ask for the current Vault password again before downloading an encrypted backup. To restore into an existing Vault, open the backup with its password and show the counts of saved and incoming Connections. Warn that all open dashboard tabs will return to **Domains** and lose unsaved edits and row selections. Focus **Cancel** when the confirmation opens and require the destination Vault password to **Replace vault**. Keep that password for future unlocks.
 
 On Vault setup, center the `max-w-lg` card (`rounded-xl bg-card border`) inside the Docs header shell and offer **Restore from backup** beside the setup flow. Ask for the Toolkit backup file and its Vault password in one dialog. Use the backup password for future unlocks on the new profile.

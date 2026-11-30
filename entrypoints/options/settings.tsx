@@ -3,17 +3,20 @@ import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { isThemePreference, themeLabels } from "@/lib/preferences";
 import { type Theme } from "@/lib/theme";
-import { exportBackup, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
+import { changeVaultPassword, exportBackup, minVaultPasswordLength, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
 
 import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
 import { RestoreBackupForm } from "./restore-backup";
 
 export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string }) {
   const { busy, error, run } = useAction();
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [restore, setRestore] = useState<"choose" | BackupReplacement>();
   const exportButton = useRef<HTMLButtonElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
+  const passwordButton = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="grid gap-5">
@@ -30,6 +33,14 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
         </div>
         {error && <ErrorMessage message={error} />}
       </section>
+      <section aria-labelledby="password-heading" className="grid justify-items-start gap-4 rounded-xl border border-border bg-card p-4 sm:p-5">
+        <h2 id="password-heading" className="text-lg font-semibold">Vault password</h2>
+        <Button ref={passwordButton} type="button" variant="outline" onClick={() => {
+          setPasswordChanged(false);
+          setChangingPassword(true);
+        }}>Change vault password</Button>
+        {passwordChanged && <p role="status" className="text-sm text-success">Vault password changed.</p>}
+      </section>
       <section aria-labelledby="backup-heading" className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="grid gap-1">
           <h2 id="backup-heading" className="text-lg font-semibold">Toolkit backup</h2>
@@ -40,6 +51,11 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
           <Button ref={restoreButton} type="button" variant="outline" onClick={() => setRestore("choose")}>Restore from backup</Button>
         </div>
       </section>
+      {changingPassword && <ChangePasswordForm sessionId={sessionId} dismiss={() => setChangingPassword(false)}
+        finalFocus={passwordButton} onChanged={() => {
+          setChangingPassword(false);
+          setPasswordChanged(true);
+        }} />}
       {exporting && <ExportBackupForm sessionId={sessionId} dismiss={() => setExporting(false)} finalFocus={exportButton} />}
       {restore === "choose" ? (
         <RestoreBackupForm description="Choose an encrypted Toolkit backup and enter its Vault password to preview the replacement."
@@ -49,6 +65,45 @@ export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string
         <ReplaceBackupForm backup={restore} dismiss={() => setRestore(undefined)} finalFocus={restoreButton} />
       )}
     </div>
+  );
+}
+
+function ChangePasswordForm({ sessionId, dismiss, finalFocus, onChanged }: {
+  sessionId: string;
+  dismiss: () => void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+  onChanged: () => void;
+}) {
+  const { busy, error, run } = useAction();
+  return (
+    <Modal title="Change vault password"
+      description="Existing backups still need the password used to export them. Future exports will use your new password."
+      dismiss={dismiss} busy={busy} disablePointerDismissal finalFocus={finalFocus}>
+      <form className="grid gap-4" onSubmit={(event) => {
+        if (busy) return;
+        const data = formData(event);
+        const current = String(data.get("currentPassword"));
+        const next = String(data.get("newPassword"));
+        void run(async () => {
+          if (next !== data.get("confirmation")) throw new Error("The new passwords do not match.");
+          await changeVaultPassword(sessionId, current, next);
+          onChanged();
+        });
+      }}>
+        <Field label="Current Vault password" name="currentPassword" type="password" autoComplete="current-password" disabled={busy} required />
+        <div className="grid gap-1.5">
+          <Field label="New Vault password" name="newPassword" type="password" autoComplete="new-password"
+            aria-describedby="new-password-help" disabled={busy} required />
+          <p id="new-password-help" className="text-sm text-muted-foreground">Use at least {minVaultPasswordLength} characters.</p>
+        </div>
+        <Field label="Confirm new Vault password" name="confirmation" type="password" autoComplete="new-password" disabled={busy} required />
+        {error && <ErrorMessage message={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
+          <Button type="submit" variant="secondary" disabled={busy}>{busy ? "Changing…" : "Change vault password"}</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

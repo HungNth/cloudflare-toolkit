@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { openVault, resetVault, restoreNewVault } from "@/lib/vault";
+import { minVaultPasswordLength, openVault, resetVault, restoreNewVault } from "@/lib/vault";
 
 import { Confirm, ErrorMessage, Field, formData, useAction } from "./controls";
 import { RestoreBackupForm } from "./restore-backup";
@@ -32,10 +32,10 @@ export function VaultScreen({ create }: { create: boolean }) {
             await openVault(password, create);
           });
         }}>
-          <Field label="Vault password" name="password" type="password" required minLength={create ? 12 : undefined}
+          <Field label="Vault password" name="password" type="password" required minLength={create ? minVaultPasswordLength : undefined}
             autoComplete={create ? "new-password" : "current-password"} />
           {create && <Field label="Confirm vault password" name="confirmation" type="password" required autoComplete="new-password" />}
-          {create && <p className="text-sm text-muted-foreground">Use at least 12 characters. Keep a copy of your API tokens in case you forget this password.</p>}
+          {create && <p className="text-sm text-muted-foreground">Use at least {minVaultPasswordLength} characters. Keep a copy of your API tokens in case you forget this password.</p>}
           {error && <ErrorMessage message={error} />}
           <Button size="lg" type="submit" disabled={busy}>{create ? "Create vault" : "Unlock vault"}</Button>
         </form>
