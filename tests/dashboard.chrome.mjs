@@ -1486,7 +1486,7 @@ async function exerciseDomainFilters(tab, url) {
   assert.equal(await evaluate(tab.id, 'document.querySelector(\'select[name="sort"]\').value'), "email");
   assert.equal((await domainRows(tab)).length, 8);
   const storedKeys = Object.keys(await evaluate(tab.id, "chrome.storage.local.get(null)"));
-  assert.deepEqual(storedKeys.sort(), ["toolkitDomainSort", "toolkitVault"]);
+  assert.deepEqual(storedKeys.sort(), ["toolkitDomainSort", "toolkitTheme", "toolkitVault"]);
   console.log("Domains filters narrow by account/email, preserve across DNS navigation, reset on reopen, and keep full connection choices");
   return tab;
 }
@@ -2153,6 +2153,38 @@ async function assertTextContrast(tab, selector, backgroundSelector) {
   assert(contrast(...colors) >= 4.5, `${selector} text must stay readable: ${colors.join(" on ")}`);
 }
 
+const themeTrigger = 'header button[aria-label="Theme"]';
+const themeItems = '[role="menu"] [role="menuitemradio"]';
+
+async function expectThemeMenu(tab, selected) {
+  await eventually("three visible theme choices", () => evaluate(tab.id, `(() => {
+    const items = [...document.querySelectorAll('${themeItems}')];
+    return items.length === 3 && items.every(item => {
+      const box = item.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+    });
+  })()`));
+  assert.deepEqual(await evaluate(tab.id, `Array.from(document.querySelectorAll('${themeItems}'), item => [
+    item.textContent.trim(), item.getAttribute('aria-checked'), Boolean(item.querySelector('svg')),
+  ])`), ["System", "Dark", "Light"].map(label => [label, String(label === selected), label === selected]));
+}
+
+async function openThemeMenu(tab, selected) {
+  if (tab.targetId) await send("Target.activateTarget", { targetId: tab.targetId });
+  await click(tab, "Theme", "header");
+  await expectThemeMenu(tab, selected);
+}
+
+async function expectThemeMenuClosed(tab) {
+  await eventually("theme menu dismissed", () => evaluate(tab.id,
+    `document.querySelector('${themeTrigger}').getAttribute('aria-expanded') === 'false' && !document.querySelector('${themeItems}')`));
+}
+
+async function expectFocusedTheme(tab, label) {
+  await eventually(`${label} focused in the theme menu`, () => evaluate(tab.id,
+    `document.activeElement.matches('${themeItems}') && document.activeElement.textContent.trim() === ${JSON.stringify(label)}`));
+}
+
 async function exerciseThemes(settings, url, popupUrl) {
   const popup = await openDashboard(popupUrl);
   const records = await openDashboard(url);
@@ -2189,20 +2221,31 @@ async function exerciseThemes(settings, url, popupUrl) {
     assert(contrast(focus.color, focus.surface) >= 3 && parseInt(focus.width) >= 2, `Expected a visible focus outline: ${JSON.stringify(focus)}`);
   }
 
-  for (const [preference, system, visible] of [["light", "dark", "light"], ["dark", "light", "dark"], ["system", "light", "light"], ["dark", "light", "dark"]]) {
-    await selectOption(settings, "theme", preference);
+  for (const [preference, system, visible] of [["Light", "dark", "light"], ["Dark", "light", "dark"], ["System", "light", "light"]]) {
+    await selectOption(settings, "theme", preference.toLowerCase());
     for (const tab of tabs) {
       await emulateAppearance(tab, system);
       await expectAppearance(tab, visible);
     }
     await eventually(`${preference} is selected`, () => evaluate(settings.id,
-      `document.querySelector('select[name="theme"]:enabled')?.value === ${JSON.stringify(preference)}`));
+      `document.querySelector('select[name="theme"]:enabled')?.value === ${JSON.stringify(preference.toLowerCase())}`));
+    for (const tab of [settings, popup]) {
+      await openThemeMenu(tab, preference);
+      await pressKey(tab.id, "Escape", 27);
+      await expectThemeMenuClosed(tab);
+    }
   }
 
+  await openThemeMenu(settings, "System");
+  await clickElement(settings, themeItems, 1);
+  for (const tab of tabs) await expectAppearance(tab, "dark");
+  assert.equal(await evaluate(settings.id, `document.querySelector('select[name="theme"]').value`), "dark");
+  await openThemeMenu(popup, "Dark");
+
   assert.equal(await evaluate(records.id, `document.querySelector('${dialog} input[name="content"]').value`), "192.0.2.200");
-  await click(settings, "Domains");
   for (const tab of [popup, records]) await send("Target.closeTarget", { targetId: tab.targetId });
-  console.log("appearance: live System, explicit overrides, shared views, dialog focus and DNS row contrast");
+  await click(settings, "Domains");
+  console.log("appearance: live System, shared Settings and header choices, dialog focus and DNS row contrast");
 }
 
 async function exerciseRecordsNavigation(url) {
@@ -2498,7 +2541,7 @@ async function verifyExtensionIcons(output, tab) {
   console.log("manifest PNG icons and options SVG favicon verified");
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidInteractive = false, forbidPlaceholderBar = false }) {
+async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, forbidPlaceholderBar = false }) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
@@ -2513,7 +2556,7 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
       ok: true,
       headingText: heading?.textContent?.trim() ?? null,
       hasPlaceholderBar: Boolean(header.querySelector('span[aria-hidden="true"]')),
-      hasInteractive: Boolean(header.querySelector("a, button")),
+      hasInteractive: Boolean(svg.closest("a, button") || label.closest("a, button")),
       ariaHidden: svg.getAttribute("aria-hidden"),
       viewBox: svg.getAttribute("viewBox"),
       fills: Array.from(svg.querySelectorAll("path")).map((path) => path.getAttribute("fill")),
@@ -2527,7 +2570,7 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
   assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
   if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
   if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
-  if (forbidInteractive) assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
+  assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
   assert.equal(result.viewBox, "0 0 49 22");
   assert.deepEqual(result.fills, ["#FF5E1F", "#FF9911"]);
@@ -2546,7 +2589,13 @@ async function exerciseDashboard(output, url, popupUrl) {
     await expectAppearance(first, appearance);
   }
   await verifyExtensionIcons(output, first);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
+  await openThemeMenu(first, "System");
+  await clickElement(first, themeItems, 1);
+  await expectAppearance(first, "dark");
+  await openThemeMenu(first, "Dark");
+  await clickElement(first, themeItems);
+  await expectAppearance(first, "light");
   await fill(first, "password", password);
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
@@ -2556,7 +2605,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidInteractive: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id, { expectedHeight: 20, forbidPlaceholderBar: true });
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
@@ -2687,6 +2736,12 @@ async function exerciseDashboard(output, url, popupUrl) {
   await see(restarted, "Unlock your vault", "h1");
   await emulateAppearance(restarted, "light");
   await expectAppearance(restarted, "dark");
+  await openThemeMenu(restarted, "Dark");
+  await clickElement(restarted, themeItems, 2);
+  await expectAppearance(restarted, "light");
+  await openThemeMenu(restarted, "Light");
+  await clickElement(restarted, themeItems, 1);
+  await expectAppearance(restarted, "dark");
   assert.deepEqual(await evaluate(restarted.id, "chrome.storage.session.get(null)"), {});
   await fill(restarted, "password", password);
   await click(restarted, "Unlock vault");
@@ -2719,18 +2774,28 @@ try {
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
   for (const method of ['mouse', 'keyboard']) {
+    const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
+    if (options) {
+      await see(options, 'Set up your vault', 'h1');
+      await emulateAppearance(options, 'light');
+      await expectAppearance(options, 'light');
+    }
     await send('Target.activateTarget', { targetId });
     await send('Extensions.triggerAction', { id: extensionId, targetId: tabTargetId });
     const popup = await eventually('the real toolbar popup', async () => (await targets()).find(target => target.url === popupUrl));
     const { sessionId } = await send('Target.attachToTarget', { targetId: popup.targetId, flatten: true });
+    const toolbar = { id: sessionId };
     await send('Runtime.enable', {}, sessionId);
     if (method === 'mouse') {
-      await emulateAppearance({ id: sessionId }, "dark");
-      await expectAppearance({ id: sessionId }, "dark");
+      await emulateAppearance(toolbar, "dark");
+      await expectAppearance(toolbar, "dark");
+      await openThemeMenu(toolbar, "System");
+      await pressKey(sessionId, "Escape", 27);
+      await expectThemeMenuClosed(toolbar);
     }
-    await emulateAppearance({ id: sessionId }, "light");
-    await expectAppearance({ id: sessionId }, "light");
-    const action = 'document.querySelector(\'button[type="button"]\')';
+    await emulateAppearance(toolbar, "light");
+    await expectAppearance(toolbar, "light");
+    const action = `${buttons('Open Cloudflare Toolkit')}[0]`;
     const details = await eventually('the rendered dashboard action', () => evaluate(sessionId, `(() => {
       const link = ${action};
       if (!link) return null;
@@ -2748,9 +2813,36 @@ try {
     assert.equal(details.radius, '8px');
     assert.equal(details.border, 'rgb(23, 23, 23)');
     assert(details.h >= 44, JSON.stringify(details));
-    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, forbidInteractive: true });
+    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true });
 
     if (method === 'keyboard') {
+      for (const tab of [toolbar, options]) {
+        await emulateAppearance(tab, 'dark');
+        await expectAppearance(tab, 'dark');
+      }
+      await pressKey(sessionId, 'Tab', 9);
+      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectThemeMenu(toolbar, 'System');
+      await expectFocusedTheme(toolbar, 'System');
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectFocusedTheme(toolbar, 'Dark');
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectFocusedTheme(toolbar, 'Light');
+      await pressKey(sessionId, 'Enter', 13);
+      await expectThemeMenuClosed(toolbar);
+      await expectAppearance(toolbar, 'light');
+      await expectAppearance(options, 'light');
+      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
+      await pressKey(sessionId, 'ArrowDown', 40);
+      await expectThemeMenu(toolbar, 'Light');
+      await expectFocusedTheme(toolbar, 'System');
+      await pressKey(sessionId, 'Enter', 13);
+      await expectThemeMenuClosed(toolbar);
+      await expectAppearance(toolbar, 'dark');
+      await expectAppearance(options, 'dark');
+      await emulateAppearance(toolbar, 'light');
+      await expectAppearance(toolbar, 'light');
       await pressKey(sessionId, 'Tab', 9);
       const focus = await evaluate(sessionId, `(() => {
         const link = ${action};
@@ -2760,6 +2852,7 @@ try {
           style: style.outlineStyle };
       })()`);
       assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(23, 23, 23)', style: 'solid' });
+      await send('Target.closeTarget', { targetId: options.targetId });
       await pressKey(sessionId, 'Enter', 13);
     } else {
       const { x, y } = details;
