@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Use a disposable Chrome profile and intercept Cloudflare at the HTTP boundary.
-const profile = mkdtempSync('/tmp/toolkit-dns-profile.');
+const profile = mkdtempSync(join(tmpdir(), 'toolkit-dns-profile.'));
 function startChrome() {
   const chrome = spawn(process.env.TOOLKIT_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     ...(process.env.TOOLKIT_HEADED ? [] : ['--headless']),
@@ -103,8 +104,8 @@ async function pressKey(session, key, windowsVirtualKeyCode) {
   if (key !== 'Enter') await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode }, session);
 }
 
-const zoneA = { id: "zone-a", name: "example.test", account: { id: "a".repeat(32), name: "Acme" } };
-const zoneB = { id: "zone-b", name: "example.test", account: { id: "b".repeat(32), name: "Bureau" } };
+const zoneA = { id: "zone-a", name: "example.test", status: "active", account: { id: "a".repeat(32), name: "Acme" } };
+const zoneB = { id: "zone-b", name: "example.test", status: "pending", account: { id: "b".repeat(32), name: "Bureau" } };
 const zoneEmpty = { id: "zone-empty", name: "empty.test", account: zoneA.account, status: "initializing", type: "full", name_servers: [] };
 const zoneDenied = {
   id: "zone-denied", name: "denied.test", account: zoneA.account, status: "pending", type: "partial",
@@ -140,7 +141,25 @@ const password = "toolkit test vault password";
 const denied = new Set();
 let delayOverlap = false;
 let batchFailure = null;
+let exportFailure = false;
+const zoneFile = Buffer.from([
+  "\uFEFF;; Cloudflare DNS export",
+  "$ORIGIN example.test.",
+  "@\t3600\tIN\tSOA\tada.ns.cloudflare.com. dns.cloudflare.com. 1 7200 3600 86400 3600",
+  "@\t3600\tIN\tNS\tada.ns.cloudflare.com.",
+  "www\t1\tIN\tA\t192.0.2.1 ; café cf_tags=environment:test,cf-proxied:true",
+  "@\t300\tIN\tMX\t10 mail.example.test.",
+  '@\t300\tIN\tTXT\t"example text; still TXT"',
+  "",
+].join("\r\n"));
 const requests = [];
+const importZoneFile = '$ORIGIN example.co.uk.\r\n' +
+  '@ 300 IN TXT "v=example; mode=test"\r\n' +
+  'imported 300 IN A 192.0.2.77 ; cf_tags=cf-proxied:false\r\n';
+const importLimit = 256 * 1024;
+const maxImportZoneFile = `${importZoneFile};`.padEnd(importLimit - 2, ' ') + '\r\n';
+const importPath = '/client/v4/zones/zone-example.co.uk/dns_records/import';
+let importFailure;
 const caa = { id: "caa", type: "CAA", name: zoneA.name, data: { tag: "issue", value: "issuer.test" }, ttl: 60 };
 const original = { id: "original", type: "A", name: "www.example.test", content: "192.0.2.1", ttl: 300, proxiable: true, proxied: false, comment: "keep me" };
 const similar = { ...original, id: "similar", content: "192.0.2.2" };
@@ -157,11 +176,40 @@ const zoneRecords = new Map([
   [zoneEmpty.id, []],
 ]);
 
-function cloudflare(request) {
+async function cloudflare(request) {
   const { method, headers, url } = request;
   const token = Object.entries(headers).find(([name]) => name.toLowerCase() === "authorization")?.[1].replace(/^Bearer /, "");
   const { pathname, searchParams } = new URL(url);
   const page = Number(searchParams.get("page") ?? 1);
+  if (pathname === importPath) {
+    assert.equal(method, "POST");
+    assert.equal(token, bureauToken);
+    const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === "content-type")?.[1];
+    assert.match(contentType, /^multipart\/form-data; boundary=/i);
+    const payload = request.postDataEntries?.length
+      ? Buffer.concat(request.postDataEntries.map(({ bytes }) => Buffer.from(bytes, "base64")))
+      : request.postData;
+    const form = await new Response(payload, { headers: { "Content-Type": contentType } }).formData();
+    const file = form.get("file");
+    assert(file instanceof File);
+    assert.deepEqual([...form.keys()].sort(), ["file", "proxied"]);
+    requests.push({ method, pathname, token, body: {
+      name: file.name, bytes: Buffer.from(await file.arrayBuffer()), proxied: form.get("proxied"),
+    }, page });
+    const failure = importFailure;
+    importFailure = undefined;
+    if (failure) return failure;
+    const records = zoneRecords.get("zone-example.co.uk");
+    if (form.get("proxied") === "true") {
+      records.push({ ...original, id: "imported", name: "imported.example.co.uk", content: "192.0.2.77" });
+      return { result: { total_records_parsed: 2, recs_added: 1 } };
+    }
+    return {
+      result: { total_records_parsed: 2, recs_added: 0 },
+      errors: [{ code: 81053, message: "The imported record already exists." }],
+      messages: [{ code: 1000, message: "Cloudflare kept the existing record." }],
+    };
+  }
   const body = request.postData ? JSON.parse(request.postData) : undefined;
   requests.push({ method, pathname, token, body, page });
   if (denied.has(token) || token === unavailableToken) return { status: 401 };
@@ -240,6 +288,14 @@ function cloudflare(request) {
   const [, zoneId, recordId] = match;
   assert(knownTokens.includes(token));
   if (zoneForbidden(zoneId)) return { status: 403 };
+  if (recordId === "export") {
+    assert.equal(method, "GET");
+    assert.equal(searchParams.size, 0);
+    assert.equal(Object.entries(headers).find(([name]) => name.toLowerCase() === "accept")?.[1], "text/plain");
+    return exportFailure
+      ? { status: 400, code: 81040, message: "This zone could not be exported." }
+      : { file: zoneFile };
+  }
   const records = zoneRecords.get(zoneId);
   assert(records, zoneId);
   if (method === "GET") return { result: records.slice((page - 1) * 2, page * 2), total: Math.ceil(records.length / 2) };
@@ -264,7 +320,7 @@ async function openDashboard(url) {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   chrome.events.set(sessionId, async ({ requestId, request }) => {
-    const { status = 200, result, total, code, networkError } = cloudflare(request);
+    const { status = 200, result, total, code, networkError, file, message, errors, messages } = await cloudflare(request);
     if (networkError) {
       await send("Fetch.failRequest", { requestId, errorReason: "TimedOut" }, sessionId);
       return;
@@ -272,12 +328,12 @@ async function openDashboard(url) {
     if (delayOverlap && request.url.endsWith("/zones?page=1") &&
         Object.values(request.headers).includes(`Bearer ${secondToken}`)) await delay(700);
     const envelope = status === 200 && code === undefined
-      ? { success: true, result, ...(total != null && { result_info: { total_pages: total } }) }
-      : { success: false, errors: [{ code: code ?? 10000, message: "This vendor message should stay hidden" }] };
+      ? { success: true, result, errors, messages, ...(total != null && { result_info: { total_pages: total } }) }
+      : { success: false, errors: [{ code: code ?? 10000, message: message ?? "This vendor message should stay hidden" }] };
     await send("Fetch.fulfillRequest", {
       requestId, responseCode: status,
-      responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-      body: Buffer.from(JSON.stringify(envelope)).toString("base64"),
+      responseHeaders: [{ name: "Content-Type", value: file ? "text/plain; charset=utf-8" : "application/json" }],
+      body: (file ?? Buffer.from(JSON.stringify(envelope))).toString("base64"),
     }, sessionId);
   });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://api.cloudflare.com/*" }] }, sessionId);
@@ -411,6 +467,42 @@ async function exerciseTokenDetection(tab) {
   for (const [email] of expectedTypes) await removeConnectionRow(tab, email);
   await click(tab, "Domains");
   console.log("Token type defaults to Account API Token, detects cfat_/cfut_, and preserves manual choice for unprefixed tokens");
+}
+
+async function exerciseReplacementTokenDetection(tab) {
+  const email = "replace-types@example.test";
+  const dialog = '[role="dialog"]';
+  const row = "main li:has(p)";
+  const tokenType = `document.querySelector('${dialog} select[name="tokenType"]').value`;
+  await connect(tab, email, "original-user-token");
+  await click(tab, "Connections");
+
+  const cases = [
+    { initial: "user", token: "  cfat_replacement-account  ", input: "account", manual: "user", saved: "Account API Token" },
+    { initial: "account", token: "  cfut_replacement-user  ", input: "user", manual: "account", saved: "User API Token" },
+    { initial: "user", token: "unprefixed-replacement", input: "account", manual: "account", saved: "Account API Token" },
+  ];
+  for (const { initial, token, input, manual, saved } of cases) {
+    await click(tab, "Replace token", row);
+    await see(tab, email, dialog);
+    assert.equal(await evaluate(tab.id, tokenType), initial);
+    await selectOption(tab, "tokenType", manual);
+    await fill(tab, "token", token);
+    await eventually(`replacement input selects ${input}`, async () => await evaluate(tab.id, tokenType) === input);
+    if (input !== manual) await selectOption(tab, "tokenType", manual);
+    await click(tab, "Replace token", dialog);
+    await eventually("replacement form closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+    await see(tab, saved, row);
+    await see(tab, email, row);
+    assert.equal(await evaluate(tab.id, `document.querySelectorAll(${JSON.stringify(row)}).length`), 1);
+  }
+
+  await click(tab, "Replace token", row);
+  assert.equal(await evaluate(tab.id, tokenType), "account");
+  await click(tab, "Cancel", dialog);
+  await removeConnectionRow(tab, email);
+  await click(tab, "Domains");
+  console.log("Replace token detects prefixes in both directions and reopens with the saved token type for the same connection");
 }
 
 function writes() {
@@ -557,6 +649,50 @@ async function headerCheckboxState(tab) {
   })()`);
 }
 
+async function exerciseZoneExport(tab) {
+  async function exportZone() {
+    await click(tab, "Import and Export");
+    await click(tab, "Export", '[role="menu"]');
+  }
+
+  const beforeExport = requests.length;
+  const filename = "example.test.txt";
+  async function expectDownload(directory) {
+    const path = resolve(directory, filename);
+    await eventually(filename, () => existsSync(path));
+    assert.deepEqual(readdirSync(directory), [filename]);
+    assert.deepEqual(readFileSync(path), zoneFile);
+  }
+
+  await see(tab, "Active", '[aria-label="Domain setup"]');
+  await setRowSelected(tab, `Select A ${original.name}`, true);
+  const activeDownloads = resolve(profile, "active-downloads");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: activeDownloads });
+  exportFailure = true;
+  await exportZone();
+  await see(tab, "This zone could not be exported.", '[role="alert"]');
+  assert(!existsSync(activeDownloads) || readdirSync(activeDownloads).length === 0);
+  exportFailure = false;
+  await exportZone();
+  await expectDownload(activeDownloads);
+  assert.deepEqual(await headerCheckboxState(tab), { checked: false, indeterminate: true });
+
+  await click(tab, "Back to domains");
+  await click(tab, zoneB.name, undefined, 1);
+  await see(tab, "Pending", '[aria-label="Domain setup"]');
+  const pendingDownloads = resolve(profile, "pending-downloads");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: pendingDownloads });
+  await exportZone();
+  await expectDownload(pendingDownloads);
+
+  assert.deepEqual(requests.slice(beforeExport).filter(({ pathname }) => pathname.endsWith("/dns_records/export")), [
+    { method: "GET", pathname: "/client/v4/zones/zone-a/dns_records/export", token: secondToken, body: undefined, page: 1 },
+    { method: "GET", pathname: "/client/v4/zones/zone-a/dns_records/export", token: secondToken, body: undefined, page: 1 },
+    { method: "GET", pathname: "/client/v4/zones/zone-b/dns_records/export", token: firstToken, body: undefined, page: 1 },
+  ]);
+  console.log("Pending and Active DNS export uses the open zone and selected connection, preserves downloaded bytes, and shows API errors");
+}
+
 async function exerciseCompactRecords(tab) {
   const txt = {
     id: "multiline", type: "TXT", ttl: 60,
@@ -575,26 +711,28 @@ async function exerciseCompactRecords(tab) {
     const layout = await evaluate(tab.id, `(() => {
       const region = document.querySelector('[aria-label="DNS Records table"]');
       const table = region.querySelector("table");
-      const [, , name, value] = table.tHead.rows[0].cells;
+      const [, , name, content] = table.tHead.rows[0].cells;
       return {
-        nameWidth: name.offsetWidth, valueWidth: value.offsetWidth,
+        headings: [...table.tHead.rows[0].cells].slice(1).map(cell => cell.textContent.trim()),
+        tableWidth: table.offsetWidth, nameWidth: name.offsetWidth, contentWidth: content.offsetWidth,
         heights: [...table.tBodies[0].rows].map(row => row.getBoundingClientRect().height),
         pageOverflows: document.documentElement.scrollWidth > innerWidth,
         tableScrolls: region.scrollWidth > region.clientWidth,
       };
     })()`);
-    const nameShare = layout.nameWidth / (layout.nameWidth + layout.valueWidth);
-    assert(nameShare > 0.62 && nameShare < 0.71, JSON.stringify(layout));
+    assert.deepEqual(layout.headings, ["Type", "Name", "Content", "TTL", "Priority", "Proxy status", "Actions"]);
+    assert(Math.abs(layout.nameWidth - 0.24 * layout.tableWidth) <= 1, JSON.stringify(layout));
+    assert(Math.abs(layout.contentWidth - 0.18 * layout.tableWidth) <= 1, JSON.stringify(layout));
     assert(Math.max(...layout.heights) - Math.min(...layout.heights) <= 1, JSON.stringify(layout));
     assert.equal(layout.pageOverflows, false);
     assert.equal(layout.tableScrolls, width === 390);
-    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Value ${layout.valueWidth}px, row heights ${layout.heights.join("/")}px`);
+    console.log(`${width}px viewport, Name ${layout.nameWidth}px, Content ${layout.contentWidth}px, row heights ${layout.heights.join("/")}px`);
     const tableRow = "table tbody tr";
     assert.equal(await evaluate(tab.id, `document.querySelectorAll("${tableRow}:first-child td:nth-child(4) button").length`), 0);
     for (const [row, field, fullText] of [
       [2, "name", txt.name],
-      [2, "value", txt.content],
-      [3, "value", '{"priority":10,"weight":5,"port":5060,"target":"sip.example.test"}'],
+      [2, "content", txt.content],
+      [3, "content", '{"priority":10,"weight":5,"port":5060,"target":"sip.example.test"}'],
     ]) {
       const scope = `${tableRow}:nth-child(${row})`;
       const label = `Inspect full ${field}`;
@@ -608,12 +746,12 @@ async function exerciseCompactRecords(tab) {
         return overflows && ellipsis && preview.clientHeight <= parseFloat(style.lineHeight) + 1;
       })()`);
       assert(singleLine, `${field} preview must show one ellipsized line at ${width}px`);
-      if (field === "name") await click(tab, label, scope);
+      if (field === (width === 1440 ? "name" : "content")) await click(tab, label, scope);
       else {
         await evaluate(tab.id, `${trigger}.focus()`);
         await pressKey(tab.id, "Enter", 13);
       }
-      await see(tab, fullText, '[role="dialog"]');
+      await see(tab, fullText, `[role="dialog"][aria-label="Full record ${field}"]`);
       const inspection = await evaluate(tab.id, `(() => {
         const popup = document.querySelector('[role="dialog"]');
         const selection = window.getSelection();
@@ -1114,6 +1252,76 @@ async function exerciseDomainSearch(tab) {
   console.log("Search domains spans filtered catalog, ranks exact/prefix/substring, supports keyboard/mouse and clears query and record selection");
 }
 
+async function exerciseZoneFileImport(tab, pending) {
+  const dialog = '[role="dialog"]';
+  const imports = () => requests.filter(({ pathname }) => pathname === importPath);
+  async function chooseFile(contents) {
+    await evaluate(tab.id, `(() => {
+      const input = document.querySelector('[role="dialog"] input[type="file"]');
+      const selected = new DataTransfer();
+      selected.items.add(new File([${JSON.stringify(contents)}], "test.zone", { type: "text/plain" }));
+      input.files = selected.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+  }
+  async function submit(contents) {
+    await chooseFile(contents);
+    await click(tab, "Import records", dialog);
+  }
+  async function openImport() {
+    await click(tab, "Import and Export");
+    await click(tab, "Import DNS records", '[role="menu"]');
+    await see(tab, bureauEmail, dialog);
+    await see(tab, 'example.co.uk', dialog);
+    await see(tab, 'Bureau', dialog);
+  }
+
+  await openImport();
+  const proxy = `${dialog} input[type="checkbox"]`;
+  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxy)})?.checked`), true);
+  const before = imports().length;
+  const fixture = pending ? maxImportZoneFile : importZoneFile;
+  if (pending) {
+    await submit(`${maxImportZoneFile} `);
+    await see(tab, "256 KiB", `${dialog} [role="alert"]`);
+    assert.equal(imports().length, before);
+  } else {
+    await clickElement(tab, proxy);
+  }
+  const reads = requests.length;
+  await submit(fixture);
+  await eventually("parsed record count", () => evaluate(tab.id,
+    '[...document.querySelectorAll(\'[role="status"]\')].some(status => status.textContent.includes("Parsed 2"))',
+  ));
+  await see(tab, pending ? "added 1" : "added 0");
+  if (!pending) {
+    await see(tab, "The imported record already exists.");
+    await see(tab, "Cloudflare kept the existing record.");
+  }
+  await see(tab, "imported.example.co.uk", "table");
+  assert.equal(imports().length, before + 1);
+  assert.deepEqual(imports().at(-1).body, {
+    name: "test.zone", bytes: Buffer.from(fixture), proxied: String(pending),
+  });
+  assert(requests.slice(reads).some(({ method, pathname, token }) =>
+    method === "GET" && pathname === importPath.replace(/\/import$/, "") && token === bureauToken));
+
+  if (!pending) {
+    await openImport();
+    importFailure = { status: 400, code: 81040, message: "Invalid zone file on line 2" };
+    await submit(importZoneFile);
+    await see(tab, "Invalid zone file on line 2", `${dialog} [role="alert"]`);
+    await click(tab, "Cancel", dialog);
+    await openImport();
+    importFailure = { networkError: true };
+    await submit(importZoneFile);
+    await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+    await click(tab, "Reload DNS records", dialog);
+    await see(tab, "imported.example.co.uk", "table");
+    assert.equal(imports().length, before + 3);
+  }
+}
+
 async function exerciseDomainCreation(tab, url) {
   await click(tab, "Back to domains");
   await connect(tab, bureauEmail, bureauToken, { account: true });
@@ -1166,7 +1374,9 @@ async function exerciseDomainCreation(tab, url) {
   }
   await expectSetup(true);
   await see(tab, nameservers[1], setup);
-  await see(tab, "at your registrar", setup);
+  await see(tab, "Import and Export", setup);
+  await see(tab, "before changing nameservers at your registrar", setup);
+  await exerciseZoneFileImport(tab, true);
   const origin = await evaluate(tab.id, "location.origin");
   await send("Browser.setPermission", { origin, permission: { name: "clipboard-read" }, setting: "granted" });
   for (const hostname of nameservers) {
@@ -1211,6 +1421,8 @@ async function exerciseDomainCreation(tab, url) {
   await click(tab, "example.co.uk");
   await see(tab, "Active", setup);
   await expectSetup(false);
+  await exerciseZoneFileImport(tab, false);
+  console.log("Pending and Active domains import intact BIND files, enforce the size limit, and handle Cloudflare outcomes");
   const activeIndex = onboardedZones.findIndex(({ name }) => name === "example.co.uk");
   onboardedZones.splice(activeIndex, 1);
   await click(tab, "Refresh domains", setup);
@@ -1280,6 +1492,7 @@ async function exerciseDashboard(output, url) {
   await fill(first, "confirmation", password);
   await click(first, "Create vault");
   await exerciseTokenDetection(first);
+  await exerciseReplacementTokenDetection(first);
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
   delayOverlap = true;
@@ -1290,6 +1503,7 @@ async function exerciseDashboard(output, url) {
   delayOverlap = false;
   assert.equal(await evaluate(first.id, 'document.querySelectorAll("tbody tr").length'), 4);
   await exerciseRecords(first);
+  await exerciseZoneExport(first);
   await exerciseCompactRecords(first);
   await exerciseBulkProxy(first);
   await exerciseBulkDelete(first);

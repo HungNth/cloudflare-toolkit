@@ -45,10 +45,13 @@ export interface DnsBatchPatch {
 
 export type CloudflareAccess = <T>(operation: (token: string, signal: AbortSignal) => Promise<T>) => Promise<T>;
 
+type CloudflareDiagnostic = { code: number; message?: string };
+
 interface CloudflareResponse<T> {
   success: boolean;
   result: T;
-  errors?: { code: number; message?: string }[];
+  errors?: CloudflareDiagnostic[];
+  messages?: CloudflareDiagnostic[];
   result_info?: { total_pages?: number; total_count?: number; per_page?: number };
 }
 
@@ -75,16 +78,20 @@ export class DnsBatchUnconfirmed extends Error {
   }
 }
 
-async function request<T>(path: string, token: string, signal: AbortSignal, method = "GET", body?: object) {
+export class DnsImportUnconfirmed extends Error {
+  constructor() {
+    super("Cloudflare did not confirm the import. Reload DNS records before retrying.");
+  }
+}
+
+async function fetchCloudflare(path: string, token: string, signal: AbortSignal, init: RequestInit) {
   let response: Response;
   try {
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${token}`);
     response = await fetch(api + path, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body && { "Content-Type": "application/json" }),
-      },
-      body: body && JSON.stringify(body),
+      ...init,
+      headers,
       redirect: "error",
       credentials: "omit",
       cache: "no-store",
@@ -96,6 +103,16 @@ async function request<T>(path: string, token: string, signal: AbortSignal, meth
   }
 
   if (!response.ok) throw rejected(response.status, await readEnvelope(response));
+  return response;
+}
+
+async function request<T>(path: string, token: string, signal: AbortSignal, method = "GET", body?: object) {
+  const multipart = body instanceof FormData;
+  const response = await fetchCloudflare(path, token, signal, {
+    method,
+    headers: body && !multipart ? { "Content-Type": "application/json" } : undefined,
+    body: multipart ? body : body && JSON.stringify(body),
+  });
   const envelope = await readEnvelope<T>(response);
   if (!envelope?.success) throw rejected(response.status, envelope);
   return envelope;
@@ -109,10 +126,16 @@ function deniedAccess(status: number | undefined, codes: number[]) {
   return status === 401 || status === 403 || codes.some((code) => [6003, 6111, 10000, 9109].includes(code));
 }
 
+function diagnosticMessages(diagnostics?: CloudflareDiagnostic[]) {
+  return Array.isArray(diagnostics)
+    ? diagnostics.map((item) => (typeof item?.message === "string" ? item.message : "")).filter(Boolean)
+    : [];
+}
+
 function rejected(status: number, envelope: CloudflareResponse<unknown> | null) {
   const errors = Array.isArray(envelope?.errors) ? envelope.errors : [];
   const codes = errors.map((error) => error?.code).filter(Number.isInteger);
-  const messages = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter(Boolean);
+  const messages = diagnosticMessages(errors);
   if (deniedAccess(status, codes)) {
     return new CloudflareError("Cloudflare denied access. Check the token and its permissions.", status, codes, messages);
   }
@@ -216,6 +239,52 @@ function recordsPath(zoneId: string) {
 
 export function listRecords(zoneId: string, access: CloudflareAccess) {
   return list<DnsRecord>(recordsPath(zoneId), access);
+}
+
+function zoneFileError(error: unknown) {
+  if (error instanceof CloudflareError) {
+    const { status, codes, messages } = error;
+    if (messages.length && status !== 429 && !deniedAccess(status, codes) && !isUnconfirmed(status, codes)) {
+      return new Error(`${error.message} ${messages.join(" ")}`);
+    }
+  }
+  return error;
+}
+
+export async function importRecords(zoneId: string, access: CloudflareAccess, file: File, proxied: boolean) {
+  if (!file.size) throw new Error("Choose a BIND zone file with DNS records.");
+  if (file.size > 256 * 1024) throw new Error("Choose a BIND zone file no larger than 256 KiB.");
+
+  const body = new FormData();
+  body.set("file", file);
+  body.set("proxied", String(proxied));
+  try {
+    const { result, errors, messages } = await access((token, signal) => request<{ recs_added?: number; total_records_parsed?: number }>(
+      `${recordsPath(zoneId)}/import`, token, signal, "POST", body,
+    ));
+    return { result, errors: diagnosticMessages(errors), messages: diagnosticMessages(messages) };
+  } catch (error) {
+    if (error instanceof CloudflareError && isUnconfirmed(error.status, error.codes)) {
+      throw new DnsImportUnconfirmed();
+    }
+    throw zoneFileError(error);
+  }
+}
+
+export async function exportRecords(zoneId: string, access: CloudflareAccess) {
+  try {
+    return await access(async (token, signal) => {
+      const response = await fetchCloudflare(`${recordsPath(zoneId)}/export`, token, signal, {
+        headers: { Accept: "text/plain" },
+      });
+      if (response.headers.get("content-type")?.startsWith("application/json")) {
+        throw rejected(response.status, await readEnvelope(response));
+      }
+      return response.blob();
+    });
+  } catch (error) {
+    throw zoneFileError(error);
+  }
 }
 
 export async function saveRecord(zoneId: string, access: CloudflareAccess, fields: Partial<RecordFields>, recordId?: string) {

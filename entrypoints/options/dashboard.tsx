@@ -424,7 +424,7 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
           const token = String(data.get("token")).trim();
           if (!token) throw new Error("Enter an API token.");
           const email = connection?.email ?? String(data.get("email")).trim();
-          const resolvedType = connection ? tokenType : (detectTokenType(token) ?? tokenType);
+          const resolvedType = detectTokenType(token) ?? tokenType;
           await storeConnection(sessionId, {
             email, token, accountToken: resolvedType === "account",
           }, connection?.id);
@@ -440,7 +440,7 @@ function ConnectionForm({ sessionId, connection, dismiss }: {
           <option value="user">User API Token</option>
         </SelectField>
         <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required
-          onChange={connection ? undefined : (event) => {
+          onChange={(event) => {
             const detected = detectTokenType(event.currentTarget.value);
             if (detected) setTokenType(detected);
           }} />

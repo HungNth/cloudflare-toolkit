@@ -24,6 +24,14 @@ A DNS zone managed in a **Cloudflare account**. For example, `example.com` can b
 
 An entry in the DNS data of a **Domain**, such as an A, CNAME, or MX record.
 
+**Content**
+
+The data a **DNS record** publishes, such as the IPv4 address of an A record or the text of a TXT record.
+
+**Zone file**
+
+A text file in BIND format containing **DNS records** for a **Domain**. A Cloudflare zone file can also carry record comments, tags, and **Proxy status**.
+
 **Proxy status**
 
 The Cloudflare proxy setting on an eligible **DNS record**, with two values, **Proxied** and **DNS only**.
