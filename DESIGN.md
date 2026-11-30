@@ -460,13 +460,11 @@ In **Add Cloudflare connection**, list **Account API Token** first and select it
 
 Selecting a domain opens its **DNS Records** table. Show every record type. Offer single-record create, edit, and delete for A, AAAA, CNAME, MX, and TXT. Show fields relevant to the selected type, such as priority for MX and proxy status for eligible address records. The single-record delete confirmation identifies the domain, account, selected management email, record type, name, and current value.
 
+Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
+
 Place **Search DNS records** directly above the table. As the user types, show records in the open domain whose **Type**, **Name**, or **Content** contains the query. Trim surrounding whitespace, ignore letter case, and match the full field value even when the cell displays an ellipsis. Keep the query after edits and deletes, and update the results to reflect the change. Provide a clear button to show all records again. Start with an empty query when switching domains.
 
-If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
-
-Reloading the tab restores the open domain and its record search query with all checkboxes cleared.
-
-Each time a domain opens, use its latest **Domain status** to set the initial state of the setup card. Collapse it for **Active** and expand it for other statuses so setup guidance is visible. If **Refresh domains** changes the status from **Pending** to **Active**, collapse the card. If the status stays the same, preserve the user's expanded or collapsed view.
+Reloading the tab restores the open domain and its record search query with all checkboxes cleared. If the domain contains records but none match, show **No matching DNS records** and a **Clear search** button. When the domain has no records, show the existing empty-domain message.
 
 Keep the status and **Refresh domains** visible in either state. Make the status row a keyboard-accessible toggle with a chevron and keep the refresh action separate. Use dark green for **Active**, dark amber for **Pending**, and the default text color for other statuses.
 
