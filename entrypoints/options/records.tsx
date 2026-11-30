@@ -260,16 +260,16 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
       {records && (
         <div role="region" aria-label="DNS Records table" tabIndex={0}
           className="overflow-x-auto rounded-lg border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          <table aria-label={`DNS records for ${zone.name}`} className="w-full min-w-[58rem] table-fixed text-left text-sm">
+          <table aria-label={`DNS records for ${zone.name}`} className="w-full min-w-[70rem] table-fixed text-left text-sm">
             <colgroup>
-              <col className="w-[6%]" />
-              <col className="w-[8%]" />
-              <col className="w-[24%]" />
+              <col className="w-15" />
+              <col className="w-28" />
+              <col className="w-[26%]" />
               <col className="w-[18%]" />
-              <col className="w-[9%]" />
+              <col className="w-[8%]" />
               <col className="w-[8%]" />
               <col className="w-[12%]" />
-              <col className="w-[15%]" />
+              <col />
             </colgroup>
             <thead className="bg-muted">
               <tr>
@@ -298,7 +298,7 @@ export function Records({ zone, accountLabel, connection, sessionId, search, bac
                         onChange={(event) => toggleRecord(record.id, event.currentTarget.checked)} />
                     </label>
                   </td>
-                  <th scope="row" className="px-4 py-1 font-medium wrap-anywhere">{record.type}</th>
+                  <th scope="row" className="px-4 py-1 font-medium whitespace-nowrap">{record.type}</th>
                   <RecordCell field="name" id={`record-name-${record.id}`} text={record.name} />
                   <RecordCell field="content" id={`record-content-${record.id}`}
                     text={record.content ?? (record.data ? JSON.stringify(record.data) : "–")} />

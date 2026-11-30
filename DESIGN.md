@@ -436,7 +436,9 @@ Images and diagrams should scale responsively with `max-width: 100%` and usually
 
 The popup action **Open Cloudflare Toolkit** opens the options page. Use the light Docs styling and shadcn Base UI for this workspace. The **Domains** table pairs each domain with its Cloudflare account name and the management email entered for the connection, so users can identify where they are about to make a change.
 
-Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+Align the header and page content in a centered dashboard up to 1536px wide across **Domains**, **Connections**, and **DNS Records**. Use a side navigation at desktop widths and move it above the table on narrow screens. Keep horizontal scrolling inside the records table.
+
+Show each zone once. If several connections can reach it, show their management emails and let the user choose a connection when opening the domain. Keep the selected email and Cloudflare account name visible on the DNS Records page. Show permission or token errors beside the affected connection so users can still work with other accounts.
 
 Keep the current dashboard page in each tab's URL. Reloading **Connections** opens Connections again. Reloading **DNS Records** returns to the same zone through the selected connection. A browser reload closes open dialogs and discards unsaved edits. Browser Back and Forward follow that tab's page history. Opening the dashboard from its base URL or unlocking after **Lock vault** starts at **Domains**.
 
@@ -464,7 +466,7 @@ Keep the status and **Refresh domains** visible in either state. Make the status
 
 In the expanded card, give each assigned Cloudflare nameserver a **Copy** button with a 24px height and 12px text. After copying the exact hostname, change that button's label to dark green **Copied** for two seconds. Keep the button width fixed across both labels. If the clipboard write fails, show a copy error.
 
-Give **Name** 24% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
+Give **Type** a fixed width of 112px and display each record type on one line. Give **Name** 26% of the DNS Records table width and **Content** 18%. Display both cells on one line and use a trailing ellipsis when the text overflows, including for multiline TXT content. Allow users to open a truncated cell by click or keyboard to read and select the full original text in a popover. Provide a **Copy** action that receives focus when opened by keyboard and copies the original value. Support every record type, including read-only rows. Escape dismisses the popover. Opening it preserves the row height.
 
 Use the table's normal text size for **Name** and **Content**, with monospace for both values. In the read-only **Proxy status** column, pair a gray cloud with **DNS only** and an orange cloud with **Proxied**. Show a dash for record types such as MX and TXT that do not support proxying.
 

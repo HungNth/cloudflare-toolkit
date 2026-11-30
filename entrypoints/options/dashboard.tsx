@@ -187,7 +187,7 @@ export function Dashboard({ sessionId, connections, route, navigate }: {
   }
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:py-10">
+    <div className="mx-auto grid max-w-screen-2xl gap-6 px-4 py-6 sm:px-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:py-10">
       <DashboardNavigation view={view} navigate={navigatePage} sessionId={sessionId} />
       <main className="min-w-0">
         {connection && zone && !unavailable ? (
