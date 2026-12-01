@@ -14,17 +14,16 @@ export function ProxyStatus({ proxied, animateCloud = false }: { proxied: boolea
   );
 }
 
-export function ProxySwitch({ checked, onCheckedChange, disabled, ariaLabel = "Proxy status", ariaLabelledBy, ariaDescribedBy }: {
+export function ProxySwitch({ checked, onCheckedChange, disabled, ariaLabelledBy, ariaDescribedBy }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
-  ariaLabel?: string;
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
 }) {
   return (
     <Switch.Root nativeButton render={<button type="button" />}
-      aria-label={ariaLabelledBy ? undefined : ariaLabel}
+      aria-label={ariaLabelledBy ? undefined : "Proxy status"}
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
       checked={checked} onCheckedChange={onCheckedChange} disabled={disabled}

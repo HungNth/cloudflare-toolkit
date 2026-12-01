@@ -3472,6 +3472,7 @@ async function exerciseDomainPause(output, url) {
   await eventually("pause confirmation closed", () => evaluate(tab.id, '!document.querySelector("[role=alertdialog]")'));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET"), []);
   await click(tab, "Domain actions");
+  await see(tab, "Pause Cloudflare", '[role="menu"]:not([data-starting-style])');
   await click(tab, "Pause Cloudflare", '[role="menu"]');
   await click(tab, "Pause Cloudflare", dialog);
   await see(tab, "Paused", setup);
@@ -3483,7 +3484,9 @@ async function exerciseDomainPause(output, url) {
   assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active Paused");
   await openZoneWithConnection(tab, zoneA.name, firstEmail);
   await see(tab, "Paused", setup);
+  await see(tab, "Proxied", "table");
   await click(tab, "Domain actions");
+  await see(tab, "Resume Cloudflare", '[role="menu"]:not([data-starting-style])');
   await click(tab, "Resume Cloudflare", '[role="menu"]');
   await eventually("resumed zone", () => evaluate(tab.id, `!document.querySelector('${setup}').textContent.includes("Paused")`));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET").map(({ method, pathname, token, body }) =>
@@ -3557,19 +3560,45 @@ async function exerciseDomainPause(output, url) {
     await see(tab, "Domains", "h1");
     assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active");
 
-    // Multi-connection Refresh domain propagates status to Domains table
-    zoneA.status = "pending";
-    await click(tab, "Refresh domains");
-    await eventually("Pending zone status shown in Domains", async () =>
-      (await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status === "Pending");
+    // Multi-connection Refresh domain propagates status (and omitted status) even when sibling discovery lands mid-refresh
     await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "Proxied", "table");
+    zoneA.status = "pending";
+    const siblingDiscovery = Promise.withResolvers();
+    const pendingRefresh = Promise.withResolvers();
+    zoneDiscovery.set(firstToken, () => siblingDiscovery.promise);
+    await send("Page.reload", {}, tab.id);
     await see(tab, "Pending", setup);
-    zoneA.status = "active";
+    await see(tab, "Proxied", "table");
+    zoneDetailResponse = () => pendingRefresh.promise;
     await click(tab, "Refresh domain", setup);
+    siblingDiscovery.resolve({ result: [{ ...zoneA, status: "pending" }, zoneB, zoneEmpty, zoneDenied], total: 1 });
+    await delay(100);
+    zoneDetailResponse = undefined;
+    zoneA.status = "active";
+    pendingRefresh.resolve({ result: { ...zoneA } });
     await see(tab, "Active", setup);
+    await see(tab, "Proxied", "table");
     await click(tab, "Back to domains");
     await see(tab, "Domains", "h1");
     assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active");
+
+    zoneDiscovery.delete(firstToken);
+    zoneA.status = undefined;
+    zoneDetailResponse = () => ({ result: { id: zoneA.id, name: zoneA.name, account: zoneA.account } });
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await click(tab, "Refresh domain", setup);
+    await eventually("omitted status hides Domain status card", () => evaluate(tab.id,
+      `!document.querySelector('${setup}')?.textContent.includes("Domain status")`));
+    await click(tab, "Back to domains");
+    await see(tab, "Domains", "h1");
+    assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "—");
+
+    zoneDetailResponse = undefined;
+    zoneA.status = "active";
+    await click(tab, "Refresh domains");
+    await eventually("restored Active status on Domains", async () =>
+      (await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status === "Active");
 
     // 5+ rows verify all status combinations, Light/Dark contrast on odd and striped rows, and narrow-viewport wrapping
     zoneB.paused = true;
@@ -3630,6 +3659,8 @@ async function exerciseDomainPause(output, url) {
     assert.equal(narrow.nowrapBroken, false);
     console.log("Domains Status column displays Active, Pending, Paused, other statuses, and syncs across connections");
   } finally {
+    zoneDiscovery.delete(firstToken);
+    zoneDetailResponse = undefined;
     zoneA.status = "active";
     delete zoneA.paused;
     delete zoneB.paused;
