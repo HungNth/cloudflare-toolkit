@@ -13,7 +13,7 @@ Cần Chrome 140 trở lên.
 
 ### Build từ mã nguồn
 
-Cần Node.js 22.12.0 trở lên và pnpm 12.23.0. [Cách cài pnpm](https://pnpm.io/installation)
+Cần [Node.js](https://nodejs.org/en/download) 22.12.0 trở lên và [pnpm](https://pnpm.io/installation) 12.23.0.
 
 ```sh
 git clone https://github.com/HungNth/cloudflare-toolkit.git
@@ -39,10 +39,10 @@ Cập nhật `version` trong `package.json`, rồi push tag khớp phiên bản 
 
 1. Bấm **Create Token** và đặt tên, ví dụ `Cloudflare Toolkit`. Nếu dùng mẫu **Edit zone DNS**, kiểm tra quyền đọc zone trong phần tóm tắt. Toolkit dùng các quyền sau:
 
-   | Quyền | Dùng để |
-   | --- | --- |
-   | `Zone → Zone → Read` | Liệt kê domain mà token có quyền truy cập |
-   | `Zone → DNS → Edit` | Xem, thêm, sửa và xóa bản ghi DNS. Tài liệu API gọi quyền này là `DNS Write`. |
+   | Quyền                | Dùng để                                                                       |
+   | -------------------- | ----------------------------------------------------------------------------- |
+   | `Zone → Zone → Read` | Liệt kê domain mà token có quyền truy cập                                     |
+   | `Zone → DNS → Edit`  | Xem, thêm, sửa và xóa bản ghi DNS. Tài liệu API gọi quyền này là `DNS Write`. |
 
 2. Chọn **Specific zone** nếu chỉ cần quyền với các domain cụ thể. Chọn **All zones** trong tài khoản cần quản lý nếu muốn quyền bao phủ cả domain thêm sau này. Nếu chỉ cần xem bản ghi, dùng `Zone → DNS → Read`.
 3. Chọn **Continue to summary**, kiểm tra lại quyền và danh sách zone, rồi bấm **Create Token**. Sao chép token để nhập vào Toolkit.
