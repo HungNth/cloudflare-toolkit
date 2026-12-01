@@ -12,6 +12,9 @@
     "build": "wxt build -b chrome",
     "zip": "wxt zip -b chrome",
     "test:chrome": "node tests/dashboard.chrome.mjs",
+    "test:site": "node tests/site-release.test.mjs && node tests/site.chrome.mjs",
+    "site:dev": "vite --config site/vite.config.mjs",
+    "site:build": "vite build --config site/vite.config.mjs",
     "typecheck": "tsc --noEmit",
     "postinstall": "wxt prepare"
   },

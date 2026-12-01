@@ -451,3 +451,13 @@ Use a header checkbox to select all records shown by the current search. Show it
 Start the bulk edit dialog with a switch showing the shared **Proxy status** when eligible records agree. When they differ, show **Mixed** and two labeled cloud icons so the user can explicitly choose **Proxied** or **DNS only** before saving. The bulk delete dialog identifies the domain, account, and record count and requires typing `DELETE`, prompted as `Type "DELETE" to confirm`.
 
 After a confirmed bulk change, update the table, clear the selection, and show how many records changed. Keep the selection when Cloudflare rejects a batch. If Cloudflare reports a plan limit, ask the user to select fewer records. If the outcome is unknown, ask the user to reload the records before retrying.
+
+**Public landing page**
+
+Carry the Nimbus visual language into a single English page. Use the existing brand mark, Inter Variable, neutral Light and Dark surfaces, hairline borders, and brief hover transitions. Keep keyboard focus visible and honor reduced motion. Reflow the header and feature sections on narrow screens without horizontal page scrolling.
+
+Place the Cloudflare Toolkit brand at the left of the header. Place the Theme menu and a GitHub icon link to the repository at the right. Default to **System** and follow live changes in the operating system appearance. Offer **System**, **Dark**, and **Light** in a keyboard-accessible menu. Mark the selected preference and remember it on this browser.
+
+Use the hero to introduce the Chrome extension and show a **Download for Chrome** pill with the published version beside it. Use Cloudflare orange for the button and keep its label at `>= 4.5:1` contrast in each state. When the latest stable GitHub Release includes the Chrome ZIP, display its tag as the version and link directly to the latest ZIP. Before a downloadable release exists, show **First release coming soon** in place of the download control.
+
+Follow the hero with **Domains**, **DNS Records**, **Connections**, and **Vault & Backup**. Pair each section with a representative screenshot from `docs/screenshots` and a short description. Preserve the screenshot proportions on the page and let visitors open the full-resolution original.
