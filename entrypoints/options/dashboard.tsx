@@ -22,6 +22,7 @@ import {
   type ZoneResult,
 } from "./domains/domain-catalog";
 import { AddDomainForm } from "./domains/domain-onboarding";
+import { useDomainMutations } from "./domains/domain-actions";
 import { ChooseConnection, DomainList } from "./domains/domain-list";
 import { DomainSearch } from "./domains/domain-search";
 import { Records } from "./dns-records/records";
@@ -74,6 +75,15 @@ function useZones(sessionId: string, connections: Connection[], recordCache: Dns
       });
     },
     updateZone(connectionId: string, zone: Zone) {
+      for (const { id } of connections) {
+        if (id === connectionId || typeof zone.paused !== "boolean") continue;
+        const result = results[id];
+        if (result && "zones" in result && result.zones.some((item) => item.id === zone.id)) {
+          updateConnectionResult(id, (current) => current && "zones" in current
+            ? { zones: current.zones.map((item) => item.id === zone.id ? { ...item, paused: zone.paused } : item) }
+            : current);
+        }
+      }
       updateConnectionResult(connectionId, (current) => {
         if (!current || !("zones" in current)) return current;
         const exists = current.zones.some(({ id }) => id === zone.id);
@@ -163,6 +173,7 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
   const [openRevision, setOpenRevision] = useState(0);
   const navigationRevision = useRef(0);
   const [recordCache] = useState(createDnsRecordCache);
+  const mutations = useDomainMutations();
   const { results, reload, includeCreated, updateZone, loseZoneAccess } = useZones(sessionId, connections, recordCache);
 
   useEffect(() => () => recordCache.dispose(), [recordCache]);
@@ -250,6 +261,14 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
               connection={connection} sessionId={sessionId} recordCache={recordCache}
               search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
               back={() => navigatePage("domains")}
+              zoneMutation={mutations.states[zone.id]}
+              runZoneMutation={(kind, write) => mutations.run(zone.id, connection.email, kind, write)}
+              clearZoneMutation={() => mutations.clear(zone.id)}
+              chooseConnection={() => {
+                mutations.clear(zone.id);
+                if (openDomain && openDomain.connections.length > 1) setChoose(zone.id);
+                else navigatePage("connections");
+              }}
               discoveryError={zoneError}
               onZoneUpdated={(updatedZone) => {
                 updateZone(connection.id, updatedZone);

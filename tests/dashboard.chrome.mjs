@@ -145,6 +145,7 @@ let delayOverlap = false;
 let navigationZoneResponse;
 const zoneDiscovery = new Map();
 let zoneDetailResponse;
+let pauseResponse;
 let recordReadHandler;
 let recordWriteOverride;
 let batchFailure = null;
@@ -262,8 +263,17 @@ async function cloudflare(request) {
 
   const zoneMatch = pathname.match(/^\/client\/v4\/zones\/([^/]+)$/);
   if (zoneMatch) {
-    assert.equal(method, "GET");
     const [, zoneId] = zoneMatch;
+    if (method === "PATCH") {
+      const zone = tokenZonePages(token).flat().find(({ id }) => id === zoneId);
+      assert(zone);
+      assert.deepEqual(Object.keys(body), ["paused"]);
+      assert.equal(typeof body.paused, "boolean");
+      if (pauseResponse && !pauseResponse.apply) return pauseResponse;
+      zone.paused = body.paused;
+      return pauseResponse ?? { result: zone };
+    }
+    assert.equal(method, "GET");
     if (zoneDetailResponse) {
       const override = await zoneDetailResponse({ zoneId, token, method, pathname });
       if (override) return override;
@@ -3341,6 +3351,106 @@ async function exerciseAccessibleMotion(output, url) {
   }
 }
 
+async function exerciseDomainPause(output, url) {
+  const previousRecords = zoneRecords.get(zoneA.id);
+  zoneRecords.set(zoneA.id, [original, proxiedCname]);
+  await restartWithExtension(output, url, resolve(profile, "domain-pause-profile"));
+  const tab = await openDashboard(url);
+  await fill(tab, "password", password);
+  await fill(tab, "confirmation", password);
+  await click(tab, "Create vault");
+  await connect(tab, firstEmail, firstToken);
+  await connect(tab, secondEmail, secondToken, { account: true });
+  await openZoneWithConnection(tab, zoneA.name, secondEmail);
+  const setup = '[aria-label="Domain setup"]';
+  const dialog = '[role="alertdialog"]';
+  const start = requests.length;
+  await see(tab, "Active", setup);
+  assert.equal(await evaluate(tab.id, `document.querySelector('${setup} button[aria-expanded]').ariaExpanded`), "false");
+  await eventually("Domain actions trigger", () => evaluate(tab.id, `(() => {
+    document.querySelector('button[aria-label="Domain actions"]')?.focus();
+    return document.activeElement.ariaLabel === "Domain actions";
+  })()`));
+  await pressKey(tab.id, "ArrowDown", 40);
+  await see(tab, "Pause Cloudflare", '[role="menu"]');
+  await pressKey(tab.id, "Enter", 13);
+  await see(tab, zoneA.name, dialog);
+  await see(tab, "origin directly", dialog);
+  await see(tab, "proxy and WAF", dialog);
+  await click(tab, "Cancel", dialog);
+  assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET"), []);
+  await click(tab, "Domain actions");
+  await click(tab, "Pause Cloudflare", '[role="menu"]');
+  await click(tab, "Pause Cloudflare", dialog);
+  await see(tab, "Paused", setup);
+  await see(tab, "Active", setup);
+  await see(tab, "DNS only", "table");
+  await see(tab, "Proxied", "table");
+  await click(tab, "Back to domains");
+  await openZoneWithConnection(tab, zoneA.name, firstEmail);
+  await see(tab, "Paused", setup);
+  await click(tab, "Domain actions");
+  await click(tab, "Resume Cloudflare", '[role="menu"]');
+  await eventually("resumed zone", () => evaluate(tab.id, `!document.querySelector('${setup}').textContent.includes("Paused")`));
+  assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET").map(({ method, pathname, token, body }) =>
+    [method, pathname, token, body]), [
+    ["PATCH", "/client/v4/zones/zone-a", secondToken, { paused: true }],
+    ["PATCH", "/client/v4/zones/zone-a", firstToken, { paused: false }],
+  ]);
+  console.log("Collapsed Domain actions confirm Pause and resume in one click through the selected connection");
+  const choosePause = async () => {
+    await click(tab, "Domain actions");
+    await click(tab, "Pause Cloudflare", '[role="menu"]');
+    await click(tab, "Pause Cloudflare", dialog);
+  };
+  pauseResponse = { status: 403 };
+  await choosePause();
+  await see(tab, "Zone Write", setup);
+  await click(tab, "Choose a different connection", setup);
+  await click(tab, secondEmail, '[role="dialog"]');
+  await see(tab, secondEmail, "main dl");
+  assert.equal(requests.slice(start).filter(({ method }) => method === "PATCH").length, 3);
+  pauseResponse = { networkError: true, apply: true };
+  await choosePause();
+  await see(tab, "did not confirm", setup);
+  const writesBeforeRefresh = writes().length;
+  zoneDetailResponse = () => ({ networkError: true });
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Could not reach Cloudflare", setup);
+  zoneDetailResponse = () => ({ status: 403 });
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "denied access", setup);
+  await see(tab, "did not confirm", setup);
+  assert.equal(await evaluate(tab.id, 'document.querySelector(\'button[aria-label="Domain actions"]\').disabled'), true);
+  zoneDetailResponse = undefined;
+  await click(tab, "Refresh domain", setup);
+  await see(tab, "Paused", setup);
+  assert.equal(writes().length, writesBeforeRefresh);
+  pauseResponse = { networkError: true };
+  await click(tab, "Domain actions");
+  await click(tab, "Resume Cloudflare", '[role="menu"]');
+  await see(tab, "did not confirm", setup);
+  await click(tab, "Back to domains");
+  await openZoneWithConnection(tab, zoneA.name, firstEmail);
+  await see(tab, "did not confirm", setup);
+  await click(tab, "Refresh domain", setup);
+  await eventually("reconciled paused domain", () => evaluate(tab.id,
+    `!document.querySelector('${setup}').textContent.includes("did not confirm")`));
+  await see(tab, "Paused", setup);
+  await see(tab, "Proxied", "table");
+  assert.equal(writes().length, writesBeforeRefresh + 1);
+  pauseResponse = undefined;
+  await click(tab, "Domain actions");
+  await click(tab, "Resume Cloudflare", '[role="menu"]');
+  await eventually("confirmed resume", () => evaluate(tab.id, `!document.querySelector('${setup}').textContent.includes("Paused")`));
+  assert.deepEqual(requests.slice(start).filter(({ method }) => method === "PATCH").map(({ token }) => token),
+    [secondToken, firstToken, firstToken, secondToken, secondToken, firstToken]);
+  assert.equal(writes().length, writesBeforeRefresh + 2);
+  console.log("Zone Write denial allows manual connection choice; lost writes reconcile through Refresh domain without replay");
+  zoneRecords.set(zoneA.id, previousRecords);
+  await send("Target.closeTarget", { targetId: tab.targetId });
+}
+
 async function exerciseDnsCacheAndRefresh(output, url) {
   await restartWithExtension(output, url, resolve(profile, "dns-cache-profile"));
   const tab = await openDashboard(url);
@@ -4775,7 +4885,8 @@ try {
   const toolbarOnly = process.argv.includes("--toolbar");
   const motionOnly = process.argv.includes("--motion");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
-  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly && !toolbarOnly;
+  const domainPauseOnly = process.argv.includes("--domain-pause");
+  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly && !toolbarOnly && !domainPauseOnly;
   if (runAll || restoreOnly) {
     const backupPath = restoreOnly
       ? await createToolkitBackupFixture(dashboardUrl)
@@ -4784,6 +4895,7 @@ try {
     if (runAll || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
   }
   if (runAll || dnsCacheOnly) await exerciseDnsCacheAndRefresh(output, dashboardUrl);
+  if (runAll || domainPauseOnly) await exerciseDomainPause(output, dashboardUrl);
   if (runAll || motionOnly) await exerciseAccessibleMotion(output, dashboardUrl);
   if (runAll || passwordOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
   if (runAll || toolbarOnly) await exerciseToolbar(output, dashboardUrl);
