@@ -40,6 +40,7 @@ Select **Create Token** and name it, for example `Cloudflare Toolkit`. If you st
 | Permission           | What it allows                                                         |
 | -------------------- | ---------------------------------------------------------------------- |
 | `Zone → Zone → Read` | List the domains the token can access.                                 |
+| `Zone → Zone → Edit` | Pause, resume, or remove a domain (Zone Write in the API).              |
 | `Zone → DNS → Edit`  | View and change DNS records. The API documentation calls it DNS Write. |
 
 Choose **Specific zone** to limit the token to selected domains, or **All zones** to include future domains in that account. Use **Zone → DNS → Read** for read-only DNS access. Select **Continue to summary**, review the permissions and zones, then choose **Create Token**. [Create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Cloudflare permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
@@ -57,6 +58,8 @@ Choose **Specific zone** to limit the token to selected domains, or **All zones*
 - **Import or export a zone file.** In **Import and Export**, use **Export** to download the entire zone as `<domain>.txt`. Import accepts BIND zone files up to 256 KiB. For eligible records, an explicit `cf-proxied` tag takes precedence over **Proxy imported DNS records**. [Cloudflare zone-file format](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
 
 Use **Refresh domain** to reload the open domain’s status and DNS records.
+
+Open the menu in **Domain status** to pause Cloudflare or resume it. While paused, web traffic goes directly to the origin. To remove the domain from its Cloudflare account, choose **Remove from Cloudflare**. You can export its DNS records before entering the domain name to confirm removal. If your registrar still points to Cloudflare nameservers, DNS resolution can stop.
 
 ## Add a domain to Cloudflare
 
