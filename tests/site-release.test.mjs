@@ -356,4 +356,19 @@ test("pages workflow triggers on relevant main pushes and successful Release Chr
   );
 });
 
+test("landing page CSS reuses Nimbus primary CTA tokens from extension theme", () => {
+  const extCss = readFileSync(resolve("styles/theme.css"), "utf8");
+  const siteCss = readFileSync(resolve("site/styles.css"), "utf8");
+  const tokenNames = ["--primary", "--primary-hover", "--primary-pressed", "--primary-foreground"];
+
+  for (const name of tokenNames) {
+    const extMatch = extCss.match(new RegExp(`${name}:\\s*([^;]+);`));
+    const siteMatch = siteCss.match(new RegExp(`${name}:\\s*([^;]+);`));
+    assert.ok(extMatch, `styles/theme.css missing ${name}`);
+    assert.ok(siteMatch, `site/styles.css missing ${name}`);
+    assert.equal(siteMatch[1].trim(), extMatch[1].trim(), `${name} must match styles/theme.css`);
+  }
+});
+
+
 

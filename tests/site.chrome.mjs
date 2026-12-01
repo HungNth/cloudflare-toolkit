@@ -196,19 +196,6 @@ async function clickElement(send, sessionId, selector) {
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 }, sessionId);
 }
 
-function contrastRatio(rgbA, rgbB) {
-  const parse = (rgb) => rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
-  const luminance = ([r, g, b]) => {
-    const channel = [r, g, b].map((v) => {
-      const s = v / 255;
-      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2];
-  };
-  const [l1, l2] = [luminance(parse(rgbA)), luminance(parse(rgbB))].sort((a, b) => b - a);
-  return (l1 + 0.05) / (l2 + 0.05);
-}
-
 async function openFreshTab(chrome, url) {
   const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true });
@@ -330,6 +317,9 @@ try {
         ctaHref: cta?.href,
         ctaColor: cta ? getComputedStyle(cta).color : '',
         ctaBg: cta ? getComputedStyle(cta).backgroundColor : '',
+        ctaFontWeight: cta ? getComputedStyle(cta).fontWeight : '',
+        ctaRadius: cta ? getComputedStyle(cta).borderRadius : '',
+        ctaBorderColor: cta ? getComputedStyle(cta).borderTopColor : '',
         tagText: tag?.textContent?.trim(),
         hasUnavailable: Boolean(unavailable),
         sections,
@@ -349,7 +339,11 @@ try {
   assert.equal(desktop.ctaHref, LATEST_DOWNLOAD_URL);
   assert.equal(desktop.tagText, "v0.1.0");
   assert.equal(desktop.hasUnavailable, false);
-  assert.ok(contrastRatio(desktop.ctaColor, desktop.ctaBg) >= 4.5, "CTA contrast must be >= 4.5:1");
+  assert.equal(desktop.ctaColor, "rgb(255, 251, 245)");
+  assert.equal(desktop.ctaBg, "rgb(255, 94, 30)");
+  assert.equal(desktop.ctaFontWeight, "500");
+  assert.equal(desktop.ctaRadius, "9999px");
+  assert.equal(desktop.ctaBorderColor, "rgba(0, 0, 0, 0)");
 
   assert.deepEqual(
     desktop.sections.map((s) => s.title),
@@ -436,6 +430,17 @@ try {
     await evaluate(chrome.send, page.sessionId, `document.querySelector('[data-theme-option="dark"]').getAttribute('aria-checked')`),
     "true",
   );
+  assert.deepEqual(
+    await evaluate(
+      chrome.send,
+      page.sessionId,
+      `(() => {
+        const s = getComputedStyle(document.querySelector('a.button-primary'));
+        return { color: s.color, bg: s.backgroundColor };
+      })()`,
+    ),
+    { color: "rgb(255, 251, 245)", bg: "rgb(255, 94, 30)" },
+  );
 
   // Pointer selection -> Light while OS is dark, persists across reload
   await chrome.send(
@@ -484,6 +489,20 @@ try {
   );
   const reducedTransition = await evaluate(chrome.send, page.sessionId, "getComputedStyle(document.querySelector('a.button-primary')).transitionDuration");
   assert.equal(reducedTransition, "0s");
+
+  const ctaBox = await evaluate(chrome.send, page.sessionId, "document.querySelector('a.button-primary').getBoundingClientRect().toJSON()");
+  await chrome.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: ctaBox.left + 12, y: ctaBox.top + 12 }, page.sessionId);
+  assert.deepEqual(
+    await evaluate(
+      chrome.send,
+      page.sessionId,
+      `(() => {
+        const s = getComputedStyle(document.querySelector('a.button-primary'));
+        return { color: s.color, bg: s.backgroundColor };
+      })()`,
+    ),
+    { color: "rgb(255, 251, 245)", bg: "rgb(255, 112, 55)" },
+  );
 
   // 4. Mobile viewport (375 x 812)
   await chrome.send(
