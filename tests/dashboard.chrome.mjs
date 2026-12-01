@@ -1321,9 +1321,12 @@ async function exerciseBulkDelete(tab) {
   await see(tab, zoneA.name, alertdialog);
   await see(tab, zoneA.account.name, alertdialog);
   await see(tab, "3 DNS records", alertdialog);
+  await see(tab, 'Type "DELETE" to confirm', alertdialog);
   assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
 
   await fill(tab, "confirmation", "delete");
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
+  await fill(tab, "confirmation", '"DELETE"');
   assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
   const writesBeforeCancel = writes().length;
   await click(tab, "Cancel", alertdialog);
@@ -3483,6 +3486,7 @@ async function exerciseDomainRemoval(output, url) {
     await see(tab, zone.name, dialog);
     await see(tab, zone.account.name, dialog);
     await see(tab, "nameservers", dialog);
+    await see(tab, `Type "${zone.name}" to confirm removal`, dialog);
   }
   const disabled = () => evaluate(tab.id, `${buttons(remove, dialog)}.length === 0`);
   async function confirm(zone) {
@@ -3504,6 +3508,8 @@ async function exerciseDomainRemoval(output, url) {
     await openRemoval(zoneA);
     await see(tab, "Export DNS records", dialog);
     await fill(tab, "confirmDomain", zoneB.name + ".wrong");
+    assert(await disabled());
+    await fill(tab, "confirmDomain", `"${zoneA.name}"`);
     assert(await disabled());
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13 }, tab.id);
     await click(tab, "Cancel", dialog);

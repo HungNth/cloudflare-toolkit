@@ -195,7 +195,7 @@ function BulkDeleteBody({ email, selectedCount, cancel, dismiss, onConfirm, onCo
       if (confirmation !== "DELETE" || busy || unconfirmed) return;
       submit(async () => onComplete(await onConfirm()));
     }}>
-      <Field label="Type DELETE to confirm" name="confirmation" value={confirmation} autoComplete="off"
+      <Field label='Type "DELETE" to confirm' name="confirmation" value={confirmation} autoComplete="off"
         disabled={busy || unconfirmed} onChange={(event) => setConfirmation(event.currentTarget.value)} />
       {error && <ErrorMessage message={`${email} · ${error}`} />}
       <div className="flex flex-wrap justify-end gap-2">
