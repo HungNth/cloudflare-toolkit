@@ -88,11 +88,17 @@ function useZones(sessionId: string, connections: Connection[], recordCache: Dns
     updateZone(connectionId: string, zone: Zone) {
       if (removedDuringDiscovery.current.has(zone.id)) return;
       for (const { id } of connections) {
-        if (id === connectionId || typeof zone.paused !== "boolean") continue;
+        if (id === connectionId || (zone.status === undefined && typeof zone.paused !== "boolean")) continue;
         const result = results[id];
         if (result && "zones" in result && result.zones.some((item) => item.id === zone.id)) {
           updateConnectionResult(id, (current) => current && "zones" in current
-            ? { zones: current.zones.map((item) => item.id === zone.id ? { ...item, paused: zone.paused } : item) }
+            ? {
+              zones: current.zones.map((item) => item.id === zone.id ? {
+                ...item,
+                ...(zone.status !== undefined ? { status: zone.status } : {}),
+                ...(typeof zone.paused === "boolean" ? { paused: zone.paused } : {}),
+              } : item),
+            }
             : current);
         }
       }
