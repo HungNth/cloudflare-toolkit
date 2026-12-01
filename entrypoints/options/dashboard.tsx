@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { isCloudflareAccessDenied, listZones, type Zone } from "@/lib/cloudflare";
 import { isDomainSort, readDomainSort, writeDomainSort, type DomainSort } from "@/lib/preferences";
 import { type Theme } from "@/lib/theme";
-import { lockVault, removeConnection, storeConnection, accessConnection, type Connection } from "@/lib/vault";
+import { lockVault, removeConnection, accessConnection, type Connection } from "@/lib/vault";
 
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "./controls";
+import { ConnectionForm, ConnectionList } from "./connections/connections";
+import { Confirm, ErrorMessage, errorMessage, useAction, useDialogState } from "./controls";
 import { dashboardHref, type DashboardRoute, type NavigateDashboard } from "./dashboard-navigation";
-import { createDnsRecordCache, type DnsRecordCache } from "./dns-record-cache";
+import { createDnsRecordCache, type DnsRecordCache } from "./dns-records/dns-record-cache";
 import {
   accountFilterOptions,
   type Domain,
@@ -19,11 +20,12 @@ import {
   groupDomains,
   sortDomains,
   type ZoneResult,
-} from "./domain-catalog";
-import { AddDomainForm } from "./domain-onboarding";
-import { DomainSearch } from "./domain-search";
-import { Records } from "./records";
-import { Settings } from "./settings";
+} from "./domains/domain-catalog";
+import { AddDomainForm } from "./domains/domain-onboarding";
+import { ChooseConnection, DomainList } from "./domains/domain-list";
+import { DomainSearch } from "./domains/domain-search";
+import { Records } from "./dns-records/records";
+import { Settings } from "./settings/settings";
 
 const dashboardPages = [["domains", "Domains"], ["connections", "Connections"], ["settings", "Settings"]] as const;
 type DashboardPage = (typeof dashboardPages)[number][0];
@@ -380,222 +382,5 @@ function DashboardCatalog({ view, canAddDomain, notice, hasConnections, addConne
       {children}
       {hasConnections && <Button type="button" variant="outline" className="justify-self-start" onClick={refresh}>Refresh domains</Button>}
     </div>
-  );
-}
-
-function ChooseConnection({ open, domain, loading, select, dismiss, onOpenChangeComplete }: {
-  open: boolean;
-  domain?: Domain;
-  loading: boolean;
-  select: (id: string) => void;
-  dismiss: () => void;
-  onOpenChangeComplete?: (open: boolean) => void;
-}) {
-  return (
-    <Modal open={open} title="Choose a connection"
-      description={domain ? `${domain.zone.name} · ${domain.accountLabel}` : ""}
-      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete}>
-      {domain && (
-        <ul className="grid gap-2">
-          {domain.connections.map(({ id, email }, index) => (
-            <li key={id}>
-              <Button type="button" variant="outline" className="w-full wrap-anywhere" disabled={loading}
-                onClick={() => select(id)}>
-                {email}{domain.connections.filter((connection) => connection.email === email).length > 1 && ` · Connection ${index + 1}`}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Button type="button" variant="ghost" onClick={dismiss}>Cancel</Button>
-    </Modal>
-  );
-}
-
-function DomainList({
-  connections, results, domains, allDomains, accounts, emails, sort, onSortChange, filters, onFiltersChange, loading, select,
-}: {
-  connections: Connection[];
-  results: Record<string, ZoneResult>;
-  domains: Domain[];
-  allDomains: Domain[];
-  accounts: { id: string; label: string }[];
-  emails: string[];
-  sort: DomainSort;
-  onSortChange: (sort: DomainSort) => void;
-  filters: DomainFilters;
-  onFiltersChange: (filters: DomainFilters) => void;
-  loading: boolean;
-  select: (domain: Domain) => void;
-}) {
-  const hasFilter = Boolean(filters.accountId || filters.email);
-  return (
-    <>
-      {connections.map(({ id, email }) => {
-        const result = results[id];
-        return result && "error" in result
-          ? <ErrorMessage key={id} message={`${email} · ${result.error}`} />
-          : null;
-      })}
-      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_repeat(3,minmax(0,1fr))_auto]">
-        <DomainSearch domains={allDomains} disabled={loading} onSelect={select} />
-        <SelectField label="Sort by" name="sort" value={sort} onChange={(event) => {
-          const next = event.target.value;
-          if (isDomainSort(next)) onSortChange(next);
-        }}>
-          <option value="name">Domain A–Z</option>
-          <option value="account">Cloudflare account</option>
-          <option value="email">Management email</option>
-        </SelectField>
-        <SelectField label="Cloudflare account" name="accountFilter" value={filters.accountId}
-          onChange={(event) => onFiltersChange({ ...filters, accountId: event.target.value })}>
-          <option value="">All accounts</option>
-          {accounts.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-        </SelectField>
-        <SelectField label="Management email" name="emailFilter" value={filters.email}
-          onChange={(event) => onFiltersChange({ ...filters, email: event.target.value })}>
-          <option value="">All emails</option>
-          {emails.map((email) => <option key={email} value={email}>{email}</option>)}
-        </SelectField>
-        {hasFilter && (
-          <Button type="button" variant="outline" onClick={() => onFiltersChange({ accountId: "", email: "" })}>
-            Clear filters
-          </Button>
-        )}
-      </div>
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-border bg-muted text-[13px] font-semibold">
-            <tr>
-              <th scope="col" className="px-4 py-3">Domain</th>
-              <th scope="col" className="px-4 py-3">Cloudflare account</th>
-              <th scope="col" className="px-4 py-3">Management email</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border [&:has(tr:nth-child(5))_tr:nth-child(even)]:bg-accent">
-            {domains.map((domain) => (
-              <tr key={domain.zone.id}>
-                <th scope="row" className="px-2 py-1 font-normal">
-                  <Button type="button" variant="link" disabled={loading} onClick={() => select(domain)}>{domain.zone.name}</Button>
-                </th>
-                <td className="px-4 py-3">{domain.accountLabel}</td>
-                <td className="px-4 py-3 wrap-anywhere">
-                  {domain.connections.map(({ id, email }) => <div key={id}>{email}</div>)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {loading && <p role="status" className="p-4 text-sm text-muted-foreground">Loading domains…</p>}
-        {!loading && !domains.length && (
-          <p className="p-4 text-sm text-muted-foreground">
-            {allDomains.length > 0
-              ? "No domains match the current filters."
-              : connections.length ? "No domains are available. Check your connections." : "Add a Cloudflare connection to see your domains."}
-          </p>
-        )}
-      </div>
-    </>
-  );
-}
-
-function ConnectionList({ connections, results, replace, remove }: {
-  connections: Connection[];
-  results: Record<string, ZoneResult>;
-  replace: (connection: Connection) => void;
-  remove: (connection: Connection) => void;
-}) {
-  return (
-    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-      {connections.map((connection) => {
-        const result = results[connection.id];
-        return (
-          <li key={connection.id} className="grid gap-3 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
-            <div className="min-w-0">
-              <p className="wrap-anywhere font-medium">{connection.email}</p>
-              <p className="text-sm text-muted-foreground">{connection.accountToken ? "Account API Token" : "User API Token"}</p>
-              {result && "error" in result
-                ? <p role="alert" className="toolkit-notice-enter mt-1 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-sm text-destructive">{result.error}</p>
-                : <p className="text-sm text-muted-foreground">{result ? `${result.zones.length} domains` : "Checking access…"}</p>}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => replace(connection)}>Replace token</Button>
-              <Button type="button" variant="ghost" onClick={() => remove(connection)}>Remove</Button>
-            </div>
-          </li>
-        );
-      })}
-      {!connections.length && <li className="p-4 text-sm text-muted-foreground">No Cloudflare connections yet.</li>}
-    </ul>
-  );
-}
-
-type TokenType = "account" | "user";
-
-function detectTokenType(token: string): TokenType | undefined {
-  const trimmed = token.trim();
-  if (trimmed.startsWith("cfat_")) return "account";
-  if (trimmed.startsWith("cfut_")) return "user";
-  return undefined;
-}
-
-function ConnectionForm({ open, sessionId, connection, dismiss, onOpenChangeComplete }: {
-  open: boolean;
-  sessionId: string;
-  connection?: Connection;
-  dismiss: () => void;
-  onOpenChangeComplete?: (open: boolean) => void;
-}) {
-  return (
-    <Modal open={open} title={connection ? "Replace API token" : "Add Cloudflare connection"}
-      description="Use a scoped token with Zone Read to list domains. DNS Read or DNS Edit controls access to DNS records."
-      dismiss={dismiss} onOpenChangeComplete={onOpenChangeComplete}>
-      <ConnectionFormBody sessionId={sessionId} connection={connection} dismiss={dismiss} />
-    </Modal>
-  );
-}
-
-function ConnectionFormBody({ sessionId, connection, dismiss }: {
-  sessionId: string;
-  connection?: Connection;
-  dismiss: () => void;
-}) {
-  const [tokenType, setTokenType] = useState<TokenType>(
-    connection ? (connection.accountToken ? "account" : "user") : "account",
-  );
-  const { busy, error, run } = useAction();
-  return (
-    <form className="grid gap-4" onSubmit={(event) => {
-      const data = formData(event);
-      void run(async () => {
-        const token = String(data.get("token")).trim();
-        if (!token) throw new Error("Enter an API token.");
-        const email = connection?.email ?? String(data.get("email")).trim();
-        const resolvedType = detectTokenType(token) ?? tokenType;
-        await storeConnection(sessionId, {
-          email, token, accountToken: resolvedType === "account",
-        }, connection?.id);
-        dismiss();
-      });
-    }}>
-      {connection
-        ? <p className="wrap-anywhere text-sm font-medium">{connection.email}</p>
-        : <Field label="Management email" name="email" type="email" autoComplete="off" required />}
-      <SelectField label="Token type" name="tokenType" value={tokenType}
-        onChange={(event) => setTokenType(event.target.value === "account" ? "account" : "user")}>
-        <option value="account">Account API Token</option>
-        <option value="user">User API Token</option>
-      </SelectField>
-      <Field label="Cloudflare API token" name="token" type="password" autoComplete="off" required
-        onChange={(event) => {
-          const detected = detectTokenType(event.currentTarget.value);
-          if (detected) setTokenType(detected);
-        }} />
-      {error && <ErrorMessage message={error} />}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={dismiss}>Cancel</Button>
-        <Button type="submit" disabled={busy}>{connection ? "Replace token" : "Save connection"}</Button>
-      </div>
-    </form>
   );
 }

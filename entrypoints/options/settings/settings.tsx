@@ -5,8 +5,8 @@ import { isThemePreference, themeLabels } from "@/lib/preferences";
 import { type Theme } from "@/lib/theme";
 import { changeVaultPassword, exportBackup, minVaultPasswordLength, previewBackupReplacement, type BackupReplacement } from "@/lib/vault";
 
-import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "./controls";
-import { RestoreBackupForm } from "./restore-backup";
+import { AlertModal, downloadFile, ErrorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "../controls";
+import { RestoreBackupForm } from "../restore-backup";
 
 export function Settings({ theme, sessionId }: { theme: Theme; sessionId: string }) {
   const { busy, error, run } = useAction();

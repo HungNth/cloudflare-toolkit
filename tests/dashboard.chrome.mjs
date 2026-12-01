@@ -357,6 +357,12 @@ async function cloudflare(request) {
 
 async function openDashboard(url) {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const tab = await attachDashboard(targetId);
+  await send("Page.navigate", { url }, tab.id);
+  return tab;
+}
+
+async function attachDashboard(targetId) {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   chrome.events.set(sessionId, async ({ requestId, request }) => {
     const { status = 200, result, total, code, networkError, file, message, errors, messages } = await cloudflare(request);
@@ -376,7 +382,6 @@ async function openDashboard(url) {
     }, sessionId);
   });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://api.cloudflare.com/*" }] }, sessionId);
-  await send("Page.navigate", { url }, sessionId);
   return { targetId, id: sessionId };
 }
 
@@ -2211,6 +2216,7 @@ async function restartWithExtension(output, url, userDataDir) {
   chrome = startChrome(userDataDir);
   const { id } = await send("Extensions.loadUnpacked", { path: output });
   assert(url.startsWith(`chrome-extension://${id}/`));
+  return id;
 }
 
 async function installFakeClock(tab) {
@@ -2883,11 +2889,10 @@ async function sampleMotion(tab, readExpression, action, durationMs = 260) {
   return evaluate(tab.id, "window.__stopMotionSample()");
 }
 
-async function exerciseAccessibleMotion(output, url, popupUrl) {
+async function exerciseAccessibleMotion(output, url) {
   const userDataDir = resolve(profile, "accessible-motion-profile");
   await restartWithExtension(output, url, userDataDir);
   const tab = await openDashboard(url);
-  const popup = await openDashboard(popupUrl);
 
   async function expectFocusImmediate(targetTab) {
     const style = await evaluate(targetTab.id, `(() => {
@@ -2939,36 +2944,9 @@ async function exerciseAccessibleMotion(output, url, popupUrl) {
   }
 
   try {
-    // 1. Popup & Vault hover colors + immediate keyboard focus (#86) across Light/Dark & reduced motion
+    // 1. Vault hover colors + immediate keyboard focus (#86) across Light/Dark & reduced motion
     for (const reducedMotion of [false, true]) {
       for (const appearance of ["light", "dark"]) {
-        await emulateMedia(popup, { appearance, reducedMotion });
-        await expectAppearance(popup, appearance);
-        await activateTab(popup);
-        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, popup.id);
-        const ctaPoint = await evaluate(popup.id, `(() => {
-          const b = document.querySelector('main > div button');
-          const r = b.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        })()`);
-        const ctaHover = await hoverAndSample(popup, ctaPoint,
-          `getComputedStyle(document.querySelector('main > div button')).backgroundColor`, reducedMotion, "rgb(255, 94, 30)");
-        const ctaDistinct = distinctSerialized(ctaHover);
-        if (reducedMotion) {
-          assert.equal(ctaHover.at(-1).value, "rgb(255, 112, 55)");
-          assert(ctaDistinct.length <= 2, `Reduced motion popup CTA hover should settle immediately: ${JSON.stringify(ctaHover)}`);
-        } else {
-          assert(ctaDistinct.length >= 3, `Expected intermediate popup CTA hover colors: ${JSON.stringify(ctaHover)}`);
-          assert.equal(ctaHover.at(-1).value, "rgb(255, 112, 55)");
-        }
-        // Focus moves immediately during an active hover leave transition.
-        await evaluate(popup.id, "document.querySelector('header button').focus()");
-        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 }, popup.id);
-        await pressKey(popup.id, "Tab", 9);
-        const popupFocus = await expectFocusImmediate(popup);
-        assert.equal(popupFocus.color, appearance === "dark" ? "rgb(240, 227, 222)" : "rgb(24, 24, 24)");
-
-        // Vault screen CTA hover + focus (#86)
         await emulateMedia(tab, { appearance, reducedMotion });
         await expectAppearance(tab, appearance);
         await activateTab(tab);
@@ -3347,13 +3325,12 @@ async function exerciseAccessibleMotion(output, url, popupUrl) {
     await see(tab, "Unlock your vault", "h1");
     assert.equal(await evaluate(tab.id, 'document.body.textContent.includes("motion.test") || Boolean(document.querySelector(".toolkit-page-enter"))'), false);
 
-    console.log("Accessible motion verified across Popup, Vault, and Dashboard in Light/Dark and reduced motion for hover/focus, ProxySwitch, DomainSetup, navigation/lock, and dialogs/menus/notices/copy");
+    console.log("Accessible motion verified across Vault and Dashboard in Light/Dark and reduced motion for hover/focus, ProxySwitch, DomainSetup, navigation/lock, and dialogs/menus/notices/copy");
   } finally {
     zoneRecords.set(zoneA.id, [original, similar, caa]);
     const idx = onboardedZones.findIndex(({ id }) => id === "zone-motion.test");
     if (idx >= 0) onboardedZones.splice(idx, 1);
     zoneRecords.delete("zone-motion.test");
-    await send("Target.closeTarget", { targetId: popup.targetId }).catch(() => {});
     await send("Target.closeTarget", { targetId: tab.targetId }).catch(() => {});
   }
 
@@ -3968,16 +3945,17 @@ const themeTrigger = 'header button[aria-label="Theme"]';
 const themeItems = '[role="menu"] [role="menuitemradio"]';
 
 async function expectThemeMenu(tab, selected) {
-  await eventually("three visible theme choices", () => evaluate(tab.id, `(() => {
+  await eventually(`three visible theme choices with ${selected} checked`, () => evaluate(tab.id, `(() => {
     const items = [...document.querySelectorAll('${themeItems}')];
-    return items.length === 3 && items.every(item => {
+    return items.length === 3 && items.every((item, index) => {
       const box = item.getBoundingClientRect();
-      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+      const label = ["System", "Dark", "Light"][index];
+      const checked = label === ${JSON.stringify(selected)};
+      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+        && item.textContent.trim() === label && item.getAttribute('aria-checked') === String(checked)
+        && Boolean(item.querySelector('svg')) === checked;
     });
   })()`));
-  assert.deepEqual(await evaluate(tab.id, `Array.from(document.querySelectorAll('${themeItems}'), item => [
-    item.textContent.trim(), item.getAttribute('aria-checked'), Boolean(item.querySelector('svg')),
-  ])`), ["System", "Dark", "Light"].map(label => [label, String(label === selected), label === selected]));
 }
 
 async function openThemeMenu(tab, selected) {
@@ -3996,10 +3974,9 @@ async function expectFocusedTheme(tab, label) {
     `document.activeElement.matches('${themeItems}') && document.activeElement.textContent.trim() === ${JSON.stringify(label)}`));
 }
 
-async function exerciseThemes(settings, url, popupUrl) {
-  const popup = await openDashboard(popupUrl);
+async function exerciseThemes(settings, url) {
   const records = await openDashboard(url);
-  const tabs = [settings, popup, records];
+  const tabs = [settings, records];
   const dialog = '[role="dialog"]';
   const proxyLabel = 'tbody tr:has(input:checked) td:nth-last-child(2) span';
   for (const tab of tabs) await emulateAppearance(tab, "light");
@@ -4063,21 +4040,18 @@ async function exerciseThemes(settings, url, popupUrl) {
     }
     await eventually(`${preference} is selected`, () => evaluate(settings.id,
       `document.querySelector('select[name="theme"]:enabled')?.value === ${JSON.stringify(preference.toLowerCase())}`));
-    for (const tab of [settings, popup]) {
-      await openThemeMenu(tab, preference);
-      await pressKey(tab.id, "Escape", 27);
-      await expectThemeMenuClosed(tab);
-    }
+    await openThemeMenu(settings, preference);
+    await pressKey(settings.id, "Escape", 27);
+    await expectThemeMenuClosed(settings);
   }
 
   await openThemeMenu(settings, "System");
   await clickElement(settings, themeItems, 1);
   for (const tab of tabs) await expectAppearance(tab, "dark");
   assert.equal(await evaluate(settings.id, `document.querySelector('select[name="theme"]').value`), "dark");
-  await openThemeMenu(popup, "Dark");
 
   assert.equal(await evaluate(records.id, `document.querySelector('${dialog} input[name="content"]').value`), "192.0.2.200");
-  for (const tab of [popup, records]) await send("Target.closeTarget", { targetId: tab.targetId });
+  await send("Target.closeTarget", { targetId: records.targetId });
   await click(settings, "Domains");
   console.log("appearance: live System, shared Settings and header choices, dialog focus and DNS row contrast");
 }
@@ -4381,7 +4355,7 @@ function verifyFontAssets(output) {
   const assets = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
   assert(assets.some((name) => /^inter-.*\.woff2$/i.test(name)), `Missing bundled Inter Variable woff2 files in ${assetsDir}`);
   assert(assets.some((name) => /^jetbrains-mono-.*\.woff2$/i.test(name)), `Missing bundled JetBrains Mono Variable woff2 files in ${assetsDir}`);
-  for (const file of ["options.html", "popup.html", ...assets.filter((name) => name.endsWith(".css")).map((name) => join("assets", name))]) {
+  for (const file of ["options.html", ...assets.filter((name) => name.endsWith(".css")).map((name) => join("assets", name))]) {
     const content = readFileSync(resolve(output, file), "utf8");
     assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content), false, `External font CDN reference found in ${file}`);
   }
@@ -4426,15 +4400,14 @@ async function verifyDocsHeaderShell(sessionId) {
   assert.match(header.backdrop, /blur\(/, `Expected backdrop blur on Docs header: ${JSON.stringify(header)}`);
 }
 
-async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = false, expectBrandBadge = false, forbidPlaceholderBar = false }) {
+async function verifyHeaderLogo(sessionId) {
   const result = await evaluate(sessionId, `(() => {
     const header = document.querySelector("header");
     if (!header) return { ok: false, reason: "missing header" };
     const svg = header.querySelector("svg");
     if (!svg) return { ok: false, reason: "missing svg" };
-    const heading = header.querySelector("h1");
     const norm = (s) => s?.replace(/\\s+/g, " ").trim() ?? "";
-    const label = Array.from(header.querySelectorAll("h1, span")).find((el) => !el.querySelector("svg") && norm(el.textContent) === "Cloudflare Toolkit");
+    const label = Array.from(header.querySelectorAll("span")).find((el) => !el.querySelector("svg") && norm(el.textContent) === "Cloudflare Toolkit");
     if (!label) return { ok: false, reason: "missing label" };
     const wordmark = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "cloudflare");
     const badge = Array.from(label.querySelectorAll("span")).find((el) => norm(el.textContent).toLowerCase() === "toolkit");
@@ -4443,7 +4416,6 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
     const labelRect = label.getBoundingClientRect();
     return {
       ok: true,
-      headingText: norm(heading?.textContent) || null,
       wordmarkTransform: wordmark ? getComputedStyle(wordmark).textTransform : null,
       badgeText: norm(badge?.textContent) || null,
       badgeTransform: badgeStyle?.textTransform ?? null,
@@ -4461,26 +4433,23 @@ async function verifyHeaderLogo(sessionId, { expectedHeight, expectHeading = fal
   })()`);
 
   assert.equal(result.ok, true, `Header logo check failed: ${JSON.stringify(result)}`);
-  if (expectHeading) assert.equal(result.headingText, "Cloudflare Toolkit");
-  if (expectBrandBadge) {
-    assert.equal(result.wordmarkTransform, "uppercase", JSON.stringify(result));
-    assert.equal(result.badgeText?.toLowerCase(), "toolkit", JSON.stringify(result));
-    assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
-    assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
-  }
-  if (forbidPlaceholderBar) assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
+  assert.equal(result.wordmarkTransform, "uppercase", JSON.stringify(result));
+  assert.equal(result.badgeText?.toLowerCase(), "toolkit", JSON.stringify(result));
+  assert.equal(result.badgeTransform, "uppercase", JSON.stringify(result));
+  assert.equal(result.badgeBorderWidth, "1px", JSON.stringify(result));
+  assert.equal(result.hasPlaceholderBar, false, "Old vertical orange bar placeholder should be removed");
   assert.equal(result.hasInteractive, false, "Header brand block should be non-interactive");
   assert.equal(result.ariaHidden, "true");
   assert.equal(result.viewBox, "0 0 49 22");
   assert.deepEqual(result.fills, ["#FF5E1F", "#FF9911"]);
-  assert(Math.abs(result.svgHeight - expectedHeight) <= 1, `Expected height ~${expectedHeight}px: ${JSON.stringify(result)}`);
+  assert(Math.abs(result.svgHeight - 20) <= 1, `Expected height ~20px: ${JSON.stringify(result)}`);
   const expectedWidth = result.svgHeight * (49 / 22);
   assert(Math.abs(result.svgWidth - expectedWidth) <= 1.2, `Expected 49:22 aspect ratio (~${expectedWidth.toFixed(1)}px): ${JSON.stringify(result)}`);
   assert(result.beforeLabel, `Logo should appear before Cloudflare Toolkit label: ${JSON.stringify(result)}`);
   assert(result.verticalDiff <= 3, `Logo should be vertically aligned with label: ${JSON.stringify(result)}`);
 }
 
-async function exerciseDashboard(output, url, popupUrl) {
+async function exerciseDashboard(output, url) {
   let first = await openDashboard(url);
   await see(first, "Set up your vault", "h1");
   for (const appearance of ["dark", "light"]) {
@@ -4489,7 +4458,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   }
   await verifyExtensionIcons(output, first);
   await verifyDocsHeaderShell(first.id);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id);
   const vaultCard = await evaluate(first.id, `(() => {
     const section = document.querySelector("main section");
     const cta = document.querySelector('main button[type="submit"]');
@@ -4524,7 +4493,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   await connect(first, firstEmail, firstToken);
   await see(first, "Bureau", "table");
   await verifyDocsHeaderShell(first.id);
-  await verifyHeaderLogo(first.id, { expectedHeight: 20, expectBrandBadge: true, forbidPlaceholderBar: true });
+  await verifyHeaderLogo(first.id);
   await exerciseDashboardNavigation(url);
   delayOverlap = true;
   await connect(first, secondEmail, secondToken, { account: true });
@@ -4545,7 +4514,7 @@ async function exerciseDashboard(output, url, popupUrl) {
   await exerciseRecordsRecovery(url);
   first = await exerciseDomainSort(first, url);
   first = await exerciseDomainFilters(first, url);
-  await exerciseThemes(first, url, popupUrl);
+  await exerciseThemes(first, url);
   await exerciseDomainSearch(first);
   await click(first, "Connections");
   await removeConnectionRow(first, catalogEmailZ);
@@ -4682,138 +4651,111 @@ async function exerciseDashboard(output, url, popupUrl) {
   return backupPath;
 }
 
+async function exerciseToolbar(output, url) {
+  zoneRecords.set(zoneA.id, [original, similar, caa]);
+  const extensionId = await restartWithExtension(output, url, resolve(profile, "toolbar-profile"));
+  // loadUnpacked returns before the installed service worker starts listening.
+  const worker = await eventually("Toolkit service worker started", async () => (await targets()).find(
+    ({ type, url }) => type === "service_worker" && url.startsWith(`chrome-extension://${extensionId}/`)));
+  const { sessionId } = await send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
+  await eventually("Toolkit toolbar listener registered", () => evaluate(sessionId, "chrome.action.onClicked.hasListeners()"));
+  await send("Target.detachFromTarget", { sessionId });
+  const startPage = await eventually("start page", async () => (await targets()).find(
+    ({ type, url }) => type === "page" && url.startsWith("data:")));
+  const startTab = await eventually("start tab", async () => (await targets()).find(
+    ({ type, url }) => type === "tab" && url.startsWith("data:")));
+  const toolkitPages = async () => (await targets()).filter(
+    ({ type, url: targetUrl }) => type === "page" && (targetUrl === url || targetUrl.startsWith(url + "#")));
+  const launch = async (clickCount = 1) => {
+    await send("Target.activateTarget", { targetId: startPage.targetId });
+    await Promise.all(Array.from({ length: clickCount }, () =>
+      send("Extensions.triggerAction", { id: extensionId, targetId: startTab.targetId })));
+  };
+  const openFromToolbar = async (clickCount) => {
+    await launch(clickCount);
+    const page = await eventually("a Toolkit tab opened by the toolbar", async () => (await toolkitPages())[0]);
+    assert.equal((await toolkitPages()).length, 1);
+    return attachDashboard(page.targetId);
+  };
+
+  let tab = await openFromToolbar(6);
+  await see(tab, "Set up your vault", "h1");
+  assert.equal((await toolkitPages()).length, 1);
+  await pressKey(tab.id, "Tab", 9);
+  assert(await evaluate(tab.id, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
+  await pressKey(tab.id, "ArrowDown", 40);
+  await expectThemeMenu(tab, "System");
+  await expectFocusedTheme(tab, "System");
+  await pressKey(tab.id, "ArrowDown", 40);
+  await expectFocusedTheme(tab, "Dark");
+  await pressKey(tab.id, "ArrowDown", 40);
+  await expectFocusedTheme(tab, "Light");
+  await pressKey(tab.id, "Escape", 27);
+  await expectThemeMenuClosed(tab);
+
+  await fill(tab, "password", password);
+  await fill(tab, "confirmation", password);
+  await click(tab, "Create vault");
+  await see(tab, "Domains", "h1");
+  await click(tab, "Lock vault");
+  await see(tab, "Unlock your vault", "h1");
+  await send("Target.closeTarget", { targetId: tab.targetId });
+
+  tab = await openFromToolbar();
+  await see(tab, "Unlock your vault", "h1");
+  await fill(tab, "password", password);
+  await click(tab, "Unlock vault");
+  await see(tab, "Domains", "h1");
+  await send("Target.closeTarget", { targetId: tab.targetId });
+
+  tab = await openFromToolbar();
+  await see(tab, "Domains", "h1");
+  await connect(tab, firstEmail, firstToken);
+  await click(tab, zoneA.name);
+  await click(tab, "Edit A www.example.test");
+  await see(tab, "Edit DNS record", '[role="dialog"]');
+  await fill(tab, "content", "192.0.2.200");
+  const recordUrl = await evaluate(tab.id, "location.href");
+  await launch();
+  await eventually("Toolkit tab focused again", () => evaluate(tab.id, "document.hasFocus()"));
+  assert.deepEqual((await toolkitPages()).map(({ targetId }) => targetId), [tab.targetId]);
+  assert.equal(await evaluate(tab.id, "location.href"), recordUrl);
+  await see(tab, "Edit DNS record", '[role="dialog"]');
+  assert.equal(await evaluate(tab.id, `document.querySelector('[role="dialog"] input[name="content"]').value`), "192.0.2.200");
+
+  console.log("toolbar: new, locked, and unlocked Vault, keyboard theme menu, and existing DNS edit preserved");
+}
+
 try {
   const version = await send('Browser.getVersion');
   console.log(version.product);
-  const output = resolve('.output/chrome-mv3');
+  const output = resolve(process.env.TOOLKIT_EXTENSION_PATH ?? '.output/chrome-mv3');
   verifyFontAssets(output);
   const manifest = JSON.parse(readFileSync(resolve(output, 'manifest.json')));
   const { id: extensionId } = await send('Extensions.loadUnpacked', { path: output });
-  const popupUrl = `chrome-extension://${extensionId}/${manifest.action.default_popup}`;
-  const { targetId } = await eventually('main page', async () => (await targets()).find(target => target.type === 'page' && target.url.startsWith('data:')));
-  const { targetId: tabTargetId } = await eventually('main tab', async () => (await targets()).find(target => target.type === 'tab' && target.url.startsWith('data:')));
   assert.equal(manifest.options_ui?.open_in_tab, true);
+  assert.equal(manifest.action?.default_popup, undefined);
   const dashboardUrl = `chrome-extension://${extensionId}/${manifest.options_ui.page}`;
 
   const freshRestoreOnly = process.argv.includes("--fresh-restore");
   const replaceRestoreOnly = process.argv.includes("--replace-restore");
   const passwordOnly = process.argv.includes("--vault-password");
   const dnsCacheOnly = process.argv.includes("--dns-cache");
+  const toolbarOnly = process.argv.includes("--toolbar");
   const motionOnly = process.argv.includes("--motion");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
-  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly;
-  for (const method of runAll ? ['mouse', 'keyboard'] : []) {
-    const options = method === 'keyboard' ? await openDashboard(dashboardUrl) : null;
-    if (options) {
-      await see(options, 'Set up your vault', 'h1');
-      await emulateAppearance(options, 'light');
-      await expectAppearance(options, 'light');
-    }
-    await send('Target.activateTarget', { targetId });
-    await send('Extensions.triggerAction', { id: extensionId, targetId: tabTargetId });
-    const popup = await eventually('the real toolbar popup', async () => (await targets()).find(target => target.url === popupUrl));
-    const { sessionId } = await send('Target.attachToTarget', { targetId: popup.targetId, flatten: true });
-    const toolbar = { id: sessionId };
-    await send('Runtime.enable', {}, sessionId);
-    if (method === 'mouse') {
-      await emulateAppearance(toolbar, "dark");
-      await expectAppearance(toolbar, "dark");
-      await openThemeMenu(toolbar, "System");
-      await pressKey(sessionId, "Escape", 27);
-      await expectThemeMenuClosed(toolbar);
-    }
-    await emulateAppearance(toolbar, "light");
-    await expectAppearance(toolbar, "light");
-    const action = `${buttons('Open Cloudflare Toolkit')}[0]`;
-    const details = await eventually('the rendered dashboard action', () => evaluate(sessionId, `(() => {
-      const link = ${action};
-      if (!link) return null;
-      const style = getComputedStyle(link);
-      const box = link.getBoundingClientRect();
-      return { text: link.textContent.trim(),
-        fg: style.color, bg: style.backgroundColor, radius: style.borderRadius, border: style.borderColor,
-        popupBg: getComputedStyle(document.querySelector('main')).backgroundColor,
-        h: box.height, x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    })()`));
-    assert.equal(details.text, 'Open Cloudflare Toolkit');
-    assert.equal(details.bg, 'rgb(255, 94, 30)');
-    assert.equal(details.fg, 'rgb(255, 251, 245)');
-    assert.equal(details.popupBg, 'rgb(252, 252, 252)');
-    assert(parseFloat(details.radius) >= 999, `Expected pill radius on CTA: ${JSON.stringify(details)}`);
-    assert.equal(details.border, 'rgba(0, 0, 0, 0)');
-    assert(Math.abs(details.h - 40) <= 1, `Expected 40px popup CTA height: ${JSON.stringify(details)}`);
-    await verifyBundledFonts(sessionId);
-    await verifyHeaderLogo(sessionId, { expectedHeight: 16, expectHeading: true, expectBrandBadge: true });
-
-    if (method === 'keyboard') {
-      for (const tab of [toolbar, options]) {
-        await emulateAppearance(tab, 'dark');
-        await expectAppearance(tab, 'dark');
-      }
-      await pressKey(sessionId, 'Tab', 9);
-      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
-      await pressKey(sessionId, 'ArrowDown', 40);
-      await expectThemeMenu(toolbar, 'System');
-      await expectFocusedTheme(toolbar, 'System');
-      await pressKey(sessionId, 'ArrowDown', 40);
-      await expectFocusedTheme(toolbar, 'Dark');
-      await pressKey(sessionId, 'ArrowDown', 40);
-      await expectFocusedTheme(toolbar, 'Light');
-      await pressKey(sessionId, 'Enter', 13);
-      await expectThemeMenuClosed(toolbar);
-      await expectAppearance(toolbar, 'light');
-      await expectAppearance(options, 'light');
-      assert(await evaluate(sessionId, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
-      await pressKey(sessionId, 'ArrowDown', 40);
-      await expectThemeMenu(toolbar, 'Light');
-      await expectFocusedTheme(toolbar, 'System');
-      await pressKey(sessionId, 'Enter', 13);
-      await expectThemeMenuClosed(toolbar);
-      await expectAppearance(toolbar, 'dark');
-      await expectAppearance(options, 'dark');
-      await emulateAppearance(toolbar, 'light');
-      await expectAppearance(toolbar, 'light');
-      await pressKey(sessionId, 'Tab', 9);
-      const focus = await evaluate(sessionId, `(() => {
-        const link = ${action};
-        const style = getComputedStyle(link);
-        return { focused: document.activeElement === link && link.matches(':focus-visible'),
-          width: style.outlineWidth, offset: style.outlineOffset, color: style.outlineColor,
-          style: style.outlineStyle };
-      })()`);
-      assert.deepEqual(focus, { focused: true, width: '2px', offset: '2px', color: 'rgb(24, 24, 24)', style: 'solid' });
-      assert.equal(await evaluate(options.id, 'document.hasFocus()'), false);
-      await pressKey(sessionId, 'Enter', 13);
-    } else {
-      const { x, y } = details;
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', x, y, clickCount: 1 }, sessionId);
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', x, y, clickCount: 1 }, sessionId);
-    }
-
-    const opened = options
-      ? await eventually('the existing Toolkit options tab focused', async () =>
-        (await evaluate(options.id, 'document.hasFocus()')) && options)
-      : await eventually('a new Toolkit options tab', async () => (await targets()).find(target =>
-        target.type === 'page' && target.targetId !== targetId && target.url.startsWith(dashboardUrl)
-      ));
-    console.log(`${method}: toolbar popup opened, Toolkit options tab activated`);
-    assert((await targets()).some(target => target.targetId === targetId && target.url.startsWith('data:')));
-    await send('Target.closeTarget', { targetId: opened.targetId });
-    const existingPopup = (await targets()).find(target => target.targetId === popup.targetId);
-    if (existingPopup) await send('Target.closeTarget', { targetId: popup.targetId });
-    await eventually('toolbar popup closed', async () => !(await targets()).some(target => target.targetId === popup.targetId));
-  }
+  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly && !toolbarOnly;
   if (runAll || restoreOnly) {
     const backupPath = restoreOnly
       ? await createToolkitBackupFixture(dashboardUrl)
-      : await exerciseDashboard(output, dashboardUrl, popupUrl);
+      : await exerciseDashboard(output, dashboardUrl);
     if (runAll || freshRestoreOnly) await exerciseFreshBackupRestore(output, dashboardUrl, backupPath);
     if (runAll || replaceRestoreOnly) await exerciseReplaceBackup(output, dashboardUrl, backupPath);
   }
   if (runAll || dnsCacheOnly) await exerciseDnsCacheAndRefresh(output, dashboardUrl);
-  if (runAll || motionOnly) await exerciseAccessibleMotion(output, dashboardUrl, popupUrl);
+  if (runAll || motionOnly) await exerciseAccessibleMotion(output, dashboardUrl);
   if (runAll || passwordOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
+  if (runAll || toolbarOnly) await exerciseToolbar(output, dashboardUrl);
 } finally {
   await chrome.close();
   rmSync(profile, { recursive: true, force: true });

@@ -1,11 +1,11 @@
 import { cn } from "cn";
 
-export function CloudflareBrand({ size = "md" }: { size?: "sm" | "md" }) {
+export function CloudflareBrand() {
   return (
     <>
-      <CloudflareLogo className={size === "sm" ? "h-4 w-auto" : "h-5 w-auto"} />
+      <CloudflareLogo className="h-5 w-auto" />
       <span className="inline-flex items-center gap-1.5">
-        <span className={cn("font-bold tracking-[0.06em] uppercase", size === "sm" ? "text-xs" : "text-[13px]")}>
+        <span className="font-bold tracking-[0.06em] uppercase text-[13px]">
           Cloudflare
         </span>
         {" "}

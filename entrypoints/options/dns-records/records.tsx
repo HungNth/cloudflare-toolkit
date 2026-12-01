@@ -23,10 +23,10 @@ import {
 import { accessConnection, type Connection } from "@/lib/vault";
 
 import { BulkActionBar, BulkDeleteDialog, BulkProxyDialog, proxyEligible, recordCountLabel } from "./bulk-records";
-import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "./controls";
-import { readRecordSearch, writeRecordSearch } from "./dashboard-navigation";
+import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectField, useAction, useDialogState } from "../controls";
+import { readRecordSearch, writeRecordSearch } from "../dashboard-navigation";
 import { type DnsRecordCache, type ReadToken } from "./dns-record-cache";
-import { DomainSetup } from "./domain-onboarding";
+import { DomainSetup } from "../domains/domain-onboarding";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
 

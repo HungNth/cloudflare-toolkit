@@ -60,7 +60,7 @@ function App() {
       <header className="sticky top-0 z-30 h-14 border-b border-border bg-card/80 backdrop-blur-lg">
         <div className="flex h-full w-full items-center justify-between gap-3 px-4 lg:px-6">
           <span className="inline-flex items-center gap-2">
-            <CloudflareBrand size="md" />
+            <CloudflareBrand />
           </span>
           <ThemeMenu theme={theme} />
         </div>
