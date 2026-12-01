@@ -25,6 +25,8 @@ export interface DnsRecordCache {
   commitRead(token: ReadToken, records: DnsRecord[]): boolean;
   applyConfirmedWrite(zoneId: string, connectionId: string, update: (records: DnsRecord[]) => DnsRecord[]): void;
   invalidateZone(zoneId: string, broadcast?: boolean): void;
+  removeZone(zoneId: string): void;
+  onZoneRemoved(listener: (zoneId: string) => void): () => void;
   discardEntry(zoneId: string, connectionId: string): void;
   discardConnection(connectionId: string): void;
   retainConnections(connectionIds: string[]): void;
@@ -52,6 +54,12 @@ export function createDnsRecordCache(): DnsRecordCache {
   const connectionGenerations = new Map<string, number>();
   let activeConnections: Set<string> | undefined;
   let disposed = false;
+  const removalListeners = new Set<(zoneId: string) => void>();
+
+  function removeZone(zoneId: string) {
+    invalidateZone(zoneId);
+    for (const listener of removalListeners) listener(zoneId);
+  }
 
   function invalidateZone(zoneId: string, broadcast = false) {
     bump(zoneGenerations, zoneId);
@@ -68,19 +76,19 @@ export function createDnsRecordCache(): DnsRecordCache {
       channel.addEventListener("message", (event: MessageEvent<unknown>) => {
         if (disposed) return;
         const data = event.data as { type?: unknown; zoneId?: unknown } | null;
-        if (data?.type === "zone-changed" && typeof data.zoneId === "string" && data.zoneId) {
-          invalidateZone(data.zoneId, false);
-        }
+        if (typeof data?.zoneId !== "string" || !data.zoneId) return;
+        if (data.type === "zone-changed") invalidateZone(data.zoneId);
+        if (data.type === "zone-removed") removeZone(data.zoneId);
       });
     }
   } catch {
     channel = undefined;
   }
 
-  function notifyZoneChanged(zoneId: string) {
+  function notifyZoneChanged(zoneId: string, type = "zone-changed") {
     if (disposed || !channel) return;
     try {
-      channel.postMessage({ type: "zone-changed", zoneId });
+      channel.postMessage({ type, zoneId });
     } catch {
       // Ignore closed channel errors during teardown.
     }
@@ -159,6 +167,14 @@ export function createDnsRecordCache(): DnsRecordCache {
     },
 
     invalidateZone,
+    removeZone(zoneId) {
+      removeZone(zoneId);
+      notifyZoneChanged(zoneId, "zone-removed");
+    },
+    onZoneRemoved(listener) {
+      removalListeners.add(listener);
+      return () => { removalListeners.delete(listener); };
+    },
     discardEntry,
     discardConnection,
 

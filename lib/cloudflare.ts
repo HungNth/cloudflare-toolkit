@@ -296,6 +296,21 @@ function recordsPath(zoneId: string) {
   return `/zones/${encodeURIComponent(zoneId)}/dns_records`;
 }
 
+export async function deleteZone(zoneId: string, access: CloudflareAccess) {
+  const { result } = await access((token, signal) =>
+    request<{ id: string }>(`/zones/${encodeURIComponent(zoneId)}`, token, signal, "DELETE"),
+  );
+  if (result?.id !== zoneId) throw new ZoneMutationUnconfirmed();
+}
+
+export async function zoneHasRecords(zoneId: string, access: CloudflareAccess) {
+  const { result } = await access((token, signal) =>
+    request<DnsRecord[]>(`${recordsPath(zoneId)}?per_page=1`, token, signal),
+  );
+  if (!Array.isArray(result)) throw new Error("Cloudflare returned an invalid DNS record list.");
+  return result.length > 0;
+}
+
 export function listRecords(zoneId: string, access: CloudflareAccess) {
   return list<DnsRecord>(recordsPath(zoneId), access);
 }

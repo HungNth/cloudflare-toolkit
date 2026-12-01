@@ -1,10 +1,11 @@
 import { Popover } from "@base-ui/react/popover";
-import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
   deleteRecord,
   deleteRecordsBatch,
+  deleteZone,
   editableTypes,
   getZone,
   importRecords,
@@ -28,13 +29,14 @@ import { Confirm, ErrorMessage, errorMessage, Field, formData, Modal, SelectFiel
 import { readRecordSearch, writeRecordSearch } from "../dashboard-navigation";
 import { type DnsRecordCache, type ReadToken } from "./dns-record-cache";
 import { DomainSetup } from "../domains/domain-onboarding";
+import { RemoveDomainDialog } from "../domains/remove-domain";
 import { DomainActions, type DomainMutation, type DomainMutationState } from "../domains/domain-actions";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 import { ImportRecordsForm, ZoneFileActions } from "./zone-files";
 
 type EditableRecord = DnsRecord & { type: EditableType };
 type RecordDialog =
-  | { action: "add" | "import" }
+  | { action: "add" | "import" | "remove-domain" }
   | { action: "edit" | "delete"; record: EditableRecord }
   | { action: "bulk-edit" | "bulk-delete" };
 
@@ -109,7 +111,7 @@ function FullRecordValue({ text }: { text: string }) {
 }
 
 export function Records({ zone, accountLabel, connection, sessionId, recordCache, search, back, discoveryError,
-  zoneMutation, runZoneMutation, clearZoneMutation, chooseConnection, onZoneUpdated, onAccessLost }: {
+  zoneMutation, runZoneMutation, clearZoneMutation, chooseConnection, onZoneUpdated, onZoneRemoved, onAccessLost }: {
   zone: Zone;
   accountLabel: string;
   connection: Connection;
@@ -123,9 +125,11 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
   clearZoneMutation: () => void;
   chooseConnection: () => void;
   onZoneUpdated: (zone: Zone) => void;
+  onZoneRemoved: () => void;
   onAccessLost: (failure: { message: string; tokenRevoked: boolean }) => void;
 }) {
   const [initialCached] = useState(() => recordCache.get(zone.id, connection.id));
+  const access = useMemo(() => accessConnection(sessionId, connection.id), [sessionId, connection.id]);
   const [records, setRecords] = useState<DnsRecord[] | undefined>(() => initialCached);
   const [readError, setReadError] = useState("");
   const [loading, setLoading] = useState(() => !initialCached);
@@ -346,7 +350,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
         <Button type="button" variant="link" className="px-0" onClick={back}>Back to domains</Button>
         <div className="w-full sm:w-80">{search}</div>
       </div>
-      <ZoneFileActions zone={zone} access={accessConnection(sessionId, connection.id)} email={connection.email}
+      <ZoneFileActions zone={zone} access={access} email={connection.email}
         importDisabled={loading || Boolean(reloadRequired)}
         onImport={() => { setNotice(""); setDialog({ action: "import" }); }}
         heading={<div className="grid min-w-0 gap-2">
@@ -361,6 +365,7 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
       </ZoneFileActions>
       <DomainSetup zone={zone} refresh={() => void refreshDomain()} refreshing={refreshing}
         actions={<DomainActions zone={zone} disabled={zoneMutationBusy || zoneMutation?.status === "unconfirmed" || refreshing}
+          onRemove={() => setDialog({ action: "remove-domain" })}
           setPaused={(paused) => runZoneMutation(paused ? "pause" : "resume", async () => {
             await setZonePaused(zone.id, paused, accessConnection(sessionId, connection.id));
             onZoneUpdated({ ...zone, paused });
@@ -525,6 +530,14 @@ export function Records({ zone, accountLabel, connection, sessionId, recordCache
           return target ?? true;
         } : undefined}
         dismiss={() => setDialog(undefined)} onOpenChangeComplete={recordDialog.onOpenChangeComplete} save={save} />
+      <RemoveDomainDialog open={dialog?.action === "remove-domain"} zone={zone} access={access} accountLabel={accountLabel}
+        dismiss={() => setDialog(undefined)} remove={async () => {
+          await runZoneMutation("removal", async () => {
+            await deleteZone(zone.id, access);
+            onZoneRemoved();
+          });
+          setDialog(undefined);
+        }} />
       <ImportRecordsForm open={dialog?.action === "import"} zone={zone} accountLabel={accountLabel} email={connection.email}
         dismiss={() => setDialog(undefined)} upload={uploadZoneFile} onUnconfirmed={() => markUnconfirmed("import")}
         reloadRequired={reloadRequired === "import"} reload={reloadRecords} />
