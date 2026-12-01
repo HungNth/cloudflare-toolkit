@@ -273,11 +273,11 @@ async function cloudflare(request) {
       zone.paused = body.paused;
       return pauseResponse ?? { result: zone };
     }
-    assert.equal(method, "GET");
     if (zoneDetailResponse) {
       const override = await zoneDetailResponse({ zoneId, token, method, pathname });
       if (override) return override;
     }
+    assert.equal(method, "GET");
     if (!knownTokens.includes(token)) return { status: 403 };
     const found = tokenZonePages(token).flat().find(({ id }) => id === zoneId);
     if (!found) return { status: 404, code: 7003 };
@@ -3373,11 +3373,14 @@ async function exerciseDomainPause(output, url) {
   })()`));
   await pressKey(tab.id, "ArrowDown", 40);
   await see(tab, "Pause Cloudflare", '[role="menu"]');
+  await eventually("Pause Cloudflare menu item focused", () => evaluate(tab.id,
+    'document.activeElement?.getAttribute("role") === "menuitem" && document.activeElement.textContent.includes("Pause Cloudflare")'));
   await pressKey(tab.id, "Enter", 13);
   await see(tab, zoneA.name, dialog);
   await see(tab, "origin directly", dialog);
   await see(tab, "proxy and WAF", dialog);
   await click(tab, "Cancel", dialog);
+  await eventually("pause confirmation closed", () => evaluate(tab.id, '!document.querySelector("[role=alertdialog]")'));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET"), []);
   await click(tab, "Domain actions");
   await click(tab, "Pause Cloudflare", '[role="menu"]');
@@ -3449,6 +3452,168 @@ async function exerciseDomainPause(output, url) {
   console.log("Zone Write denial allows manual connection choice; lost writes reconcile through Refresh domain without replay");
   zoneRecords.set(zoneA.id, previousRecords);
   await send("Target.closeTarget", { targetId: tab.targetId });
+}
+
+async function exerciseDomainRemoval(output, url) {
+  await restartWithExtension(output, url, resolve(profile, "domain-removal-profile"));
+  const tab = await openDashboard(url);
+  const dialog = '[role="dialog"]';
+  const remove = "Remove from Cloudflare";
+  const priorRecords = zoneRecords.get(zoneA.id);
+  const since = requests.length;
+  const deletes = () => requests.slice(since).filter(({ method }) => method === "DELETE")
+    .map(({ pathname, token }) => [pathname, token]);
+
+  async function openRemoval(zone) {
+    await click(tab, "Domain actions");
+    await see(tab, remove, '[role="menu"]');
+    const items = await evaluate(tab.id, '[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())');
+    assert.equal(items.at(-1), remove);
+    await click(tab, remove, '[role="menu"]');
+    await see(tab, zone.name, dialog);
+    await see(tab, zone.account.name, dialog);
+    await see(tab, "nameservers", dialog);
+  }
+  const disabled = () => evaluate(tab.id, `${buttons(remove, dialog)}.length === 0`);
+  async function confirm(zone) {
+    await fill(tab, "confirmDomain", zone.name);
+    await eventually("removal enabled", async () => !await disabled());
+    await click(tab, remove, dialog);
+  }
+  try {
+    await fill(tab, "password", password);
+    await fill(tab, "confirmation", password);
+    await click(tab, "Create vault");
+    await connect(tab, firstEmail, firstToken);
+    await connect(tab, secondEmail, secondToken, { account: true });
+    await see(tab, secondEmail, "table");
+    await openZoneWithConnection(tab, zoneA.name, firstEmail);
+    await see(tab, "CAA", "table");
+    await fill(tab, "recordSearch", "absent");
+    await see(tab, "No matching DNS records");
+    await openRemoval(zoneA);
+    await see(tab, "Export DNS records", dialog);
+    await fill(tab, "confirmDomain", zoneB.name + ".wrong");
+    assert(await disabled());
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13 }, tab.id);
+    await click(tab, "Cancel", dialog);
+    await click(tab, "Clear search");
+    await setRowSelected(tab, `Select A ${original.name}`, true);
+    await openRemoval(zoneA);
+    const downloadPath = resolve(profile, "removed-domain-download");
+    await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath });
+    exportFailure = true;
+    await click(tab, "Export DNS records", dialog);
+    await see(tab, "This zone could not be exported.", dialog);
+    await fill(tab, "confirmDomain", zoneA.name);
+    assert(await disabled());
+    exportFailure = false;
+    await click(tab, "Retry", dialog);
+    const path = join(downloadPath, `${zoneA.name}.txt`);
+    await eventually("full zone file", () => existsSync(path));
+    assert.deepEqual(readFileSync(path), zoneFile);
+    assert.deepEqual(deletes(), []);
+
+    let deleteResponse = { status: 403, code: 10000 };
+    let refreshResponse;
+    zoneDetailResponse = ({ method }) => method === "DELETE" ? deleteResponse : refreshResponse;
+    await confirm(zoneA);
+    await see(tab, "Zone Write");
+    await click(tab, "Choose a different connection");
+    await click(tab, secondEmail, dialog);
+    await see(tab, "CAA", "table");
+    const firstDelete = [`/client/v4/zones/${zoneA.id}`, firstToken];
+    const secondDelete = [firstDelete[0], secondToken];
+    assert.deepEqual(deletes(), [firstDelete]);
+
+    await openRemoval(zoneA);
+    await see(tab, "Export DNS records", dialog);
+    deleteResponse = { networkError: true };
+    await confirm(zoneA);
+    await see(tab, "did not confirm the removal");
+    refreshResponse = { status: 404, code: 7003 };
+    await click(tab, "Refresh domain");
+    await see(tab, "Cloudflare rejected the request (404");
+    await see(tab, "did not confirm the removal");
+    assert.equal(await evaluate(tab.id, `${buttons("Domain actions")}.length`), 0);
+    assert.deepEqual(deletes(), [firstDelete, secondDelete]);
+    refreshResponse = undefined;
+    await click(tab, "Refresh domain");
+    await eventually("domain actions available", () => evaluate(tab.id, `${buttons("Domain actions")}.length === 1`));
+    recordReadHandler = () => ({ networkError: true });
+    await openRemoval(zoneA);
+    await see(tab, "Could not reach Cloudflare", dialog);
+    await fill(tab, "confirmDomain", zoneA.name);
+    assert(await disabled());
+    recordReadHandler = undefined;
+    await click(tab, "Retry", dialog);
+    await see(tab, "Export DNS records", dialog);
+    exportFailure = true;
+    await click(tab, "Export DNS records", dialog);
+    await click(tab, "Continue without export", dialog);
+    await click(tab, "Cancel", dialog);
+    await openRemoval(zoneA);
+    await see(tab, "Export DNS records", dialog);
+    assert(await disabled());
+    await click(tab, "Export DNS records", dialog);
+    await click(tab, "Continue without export", dialog);
+    const other = await openDashboard(url);
+    await see(other, secondEmail, "table");
+    await openZoneWithConnection(other, zoneA.name, firstEmail);
+    await see(other, "CAA", "table");
+    deleteResponse = { result: { id: zoneA.id } };
+    await confirm(zoneA);
+    await see(tab, "Domains", "h1");
+    await see(other, "Domains", "h1");
+    assert.equal(await evaluate(other.id, `${buttons(zoneA.name, "table")}.length`), 1);
+    await send("Target.closeTarget", { targetId: other.targetId });
+    assert.deepEqual(deletes(), [firstDelete, secondDelete, secondDelete]);
+    assert.equal(await evaluate(tab.id, `${buttons(zoneA.name, "table")}.length`), 1);
+    await click(tab, zoneB.name);
+    await see(tab, zoneB.account.name, "main");
+    await see(tab, "198.51.100.1", "table");
+    await click(tab, "Back to domains");
+
+    await click(tab, zoneEmpty.name);
+    await see(tab, "No DNS records in this domain");
+    await openRemoval(zoneEmpty);
+    const pendingDelete = Promise.withResolvers();
+    deleteResponse = pendingDelete.promise;
+    await fill(tab, "confirmDomain", zoneEmpty.name);
+    await eventually("confirmed empty", async () => !await disabled());
+    assert.equal(await evaluate(tab.id, `${buttons("Export DNS records", dialog)}.length`), 0);
+    await click(tab, remove, dialog);
+    await eventually("empty domain delete requested", () => deletes().length === 4);
+    await evaluate(tab.id, "history.back()");
+    await see(tab, "Domains", "h1");
+    await click(tab, "Settings");
+    await see(tab, "Settings", "h1");
+    pendingDelete.resolve({ result: { id: zoneEmpty.id } });
+    await eventually("deletion response received", () => evaluate(tab.id, 'performance.getEntriesByType("resource").some(entry => entry.name.endsWith("/zones/zone-empty"))'));
+    await see(tab, "Settings", "h1");
+    await click(tab, "Domains");
+    assert.equal(await evaluate(tab.id, `${buttons(zoneEmpty.name, "table")}.length`), 0);
+    assert.deepEqual(deletes(), [firstDelete, secondDelete, secondDelete, [`/client/v4/zones/${zoneEmpty.id}`, firstToken]]);
+
+    // Rediscover the Zone ID in the fixture to verify neither Connection can reuse its old DNS cache.
+    zoneRecords.set(zoneA.id, [{ ...original, content: "192.0.2.245" }]);
+    await click(tab, "Refresh domains");
+    await see(tab, secondEmail, "table");
+    for (const [token, email] of [[firstToken, firstEmail], [secondToken, secondEmail]]) {
+      const beforeOpen = requests.length;
+      await openZoneWithConnection(tab, zoneA.name, email);
+      await see(tab, "192.0.2.245", "table");
+      assert.equal(countZoneReads(beforeOpen, zoneA, token).length, 1);
+      await click(tab, "Back to domains");
+    }
+    console.log("Domain removal verifies the typed target, full export, errors, selected tokens, and catalog cleanup");
+  } finally {
+    zoneRecords.set(zoneA.id, priorRecords);
+    recordReadHandler = undefined;
+    exportFailure = false;
+    zoneDetailResponse = undefined;
+    await send("Target.closeTarget", { targetId: tab.targetId }).catch(() => {});
+  }
 }
 
 async function exerciseDnsCacheAndRefresh(output, url) {
@@ -4882,11 +5047,12 @@ try {
   const replaceRestoreOnly = process.argv.includes("--replace-restore");
   const passwordOnly = process.argv.includes("--vault-password");
   const dnsCacheOnly = process.argv.includes("--dns-cache");
+  const removalOnly = process.argv.includes("--domain-removal");
   const toolbarOnly = process.argv.includes("--toolbar");
   const motionOnly = process.argv.includes("--motion");
   const restoreOnly = freshRestoreOnly || replaceRestoreOnly;
   const domainPauseOnly = process.argv.includes("--domain-pause");
-  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly && !toolbarOnly && !domainPauseOnly;
+  const runAll = !restoreOnly && !passwordOnly && !dnsCacheOnly && !motionOnly && !toolbarOnly && !domainPauseOnly && !removalOnly;
   if (runAll || restoreOnly) {
     const backupPath = restoreOnly
       ? await createToolkitBackupFixture(dashboardUrl)
@@ -4896,6 +5062,7 @@ try {
   }
   if (runAll || dnsCacheOnly) await exerciseDnsCacheAndRefresh(output, dashboardUrl);
   if (runAll || domainPauseOnly) await exerciseDomainPause(output, dashboardUrl);
+  if (runAll || removalOnly) await exerciseDomainRemoval(output, dashboardUrl);
   if (runAll || motionOnly) await exerciseAccessibleMotion(output, dashboardUrl);
   if (runAll || passwordOnly) await exerciseVaultPasswordChange(output, dashboardUrl);
   if (runAll || toolbarOnly) await exerciseToolbar(output, dashboardUrl);

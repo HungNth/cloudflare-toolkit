@@ -42,10 +42,11 @@ export function useDomainMutations() {
   return { states, run, clear: (zoneId: string) => update(zoneId) };
 }
 
-export function DomainActions({ zone, disabled, setPaused }: {
+export function DomainActions({ zone, disabled, setPaused, onRemove }: {
   zone: Zone;
   disabled: boolean;
   setPaused: (paused: boolean) => Promise<void>;
+  onRemove: () => void;
 }) {
   const [confirmPause, setConfirmPause] = useState(false);
   return (
@@ -61,6 +62,8 @@ export function DomainActions({ zone, disabled, setPaused }: {
                 onClick={() => zone.paused ? void setPaused(false) : setConfirmPause(true)}>
                 {zone.paused ? "Resume Cloudflare" : "Pause Cloudflare"}
               </Menu.Item>
+              <Menu.Item nativeButton render={<button type="button" />} className={`${menuItemClass} text-destructive`}
+                onClick={onRemove}>Remove from Cloudflare</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
