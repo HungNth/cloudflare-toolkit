@@ -52,6 +52,14 @@ Onboarding a domain the user already owns into a selected **Cloudflare account**
 
 The state Cloudflare reports for a **Domain**. A new Full setup domain is **Pending** while Cloudflare waits for the nameserver change and **Active** once Cloudflare verifies the change.
 
+**Paused**
+
+A **Domain** with Cloudflare's reverse proxy temporarily disabled. Cloudflare continues to serve DNS, and each **DNS record** retains its configured **Proxy status** for when proxying resumes.
+
+**Remove from Cloudflare**
+
+Removal of a **Domain** from its **Cloudflare account**. The domain registration stays with its registrar.
+
 **Connection**
 
 Access to Cloudflare through one **User API Token** or one **Account API Token**.
