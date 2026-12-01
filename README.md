@@ -1,4 +1,5 @@
-<p><img src="public/icon/logo.svg" width="88" alt="" /></p>
+<div align="center">
+  <img src="public/icon/logo.svg" width="88" alt="" />
 
 # Cloudflare Toolkit
 
@@ -6,6 +7,8 @@
 
 ![Chrome 140+](https://img.shields.io/badge/Chrome-140%2B-1a73e8?logo=googlechrome&logoColor=white)
 [![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-24292f?logo=github)](https://github.com/HungNth/cloudflare-toolkit/releases)
+
+</div>
 
 Manage domains and DNS records from multiple Cloudflare accounts in one Chrome tab. Toolkit keeps API tokens in an encrypted local Vault.
 
@@ -34,9 +37,9 @@ Manage domains and DNS records from multiple Cloudflare accounts in one Chrome t
 
 Select **Create Token** and name it, for example `Cloudflare Toolkit`. If you start with the **Edit zone DNS** template, check that the summary includes **Zone → Zone → Read**.
 
-| Permission          | What it allows                                                        |
-| ------------------- | --------------------------------------------------------------------- |
-| `Zone → Zone → Read` | List the domains the token can access.                                |
+| Permission           | What it allows                                                         |
+| -------------------- | ---------------------------------------------------------------------- |
+| `Zone → Zone → Read` | List the domains the token can access.                                 |
 | `Zone → DNS → Edit`  | View and change DNS records. The API documentation calls it DNS Write. |
 
 Choose **Specific zone** to limit the token to selected domains, or **All zones** to include future domains in that account. Use **Zone → DNS → Read** for read-only DNS access. Select **Continue to summary**, review the permissions and zones, then choose **Create Token**. [Create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Cloudflare permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
