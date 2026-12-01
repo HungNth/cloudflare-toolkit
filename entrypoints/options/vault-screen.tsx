@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { browser } from "wxt/browser";
 
 import { Button } from "@/components/ui/button";
 import { minVaultPasswordLength, openVault, resetVault, restoreNewVault } from "@/lib/vault";
@@ -9,8 +10,29 @@ import { RestoreBackupForm } from "./restore-backup";
 export function VaultScreen({ create }: { create: boolean }) {
   const [reset, setReset] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const { busy, error, run } = useAction();
+
+  const focusAfterToolbarClick = useEffectEvent(() => {
+    if (!reset && !document.activeElement?.closest('[role="menu"]')) passwordInput.current?.focus();
+  });
+
+  useEffect(() => {
+    passwordInput.current?.focus();
+    if (create) return;
+
+    const tab = browser.tabs.getCurrent();
+    function onMessage(message: { type?: string; tabId?: number }) {
+      if (message?.type !== "focus-vault-password") return;
+      void tab.then((current) => {
+        if (current?.id !== undefined && current.id === message.tabId) focusAfterToolbarClick();
+      });
+    }
+
+    browser.runtime.onMessage.addListener(onMessage);
+    return () => browser.runtime.onMessage.removeListener(onMessage);
+  }, [create]);
 
   return (
     <main className="mx-auto max-w-lg px-4 py-12 sm:px-8 sm:py-20">
@@ -32,7 +54,7 @@ export function VaultScreen({ create }: { create: boolean }) {
             await openVault(password, create);
           });
         }}>
-          <Field label="Vault password" name="password" type="password" required minLength={create ? minVaultPasswordLength : undefined}
+          <Field ref={passwordInput} label="Vault password" name="password" type="password" required minLength={create ? minVaultPasswordLength : undefined}
             autoComplete={create ? "new-password" : "current-password"} />
           {create && <Field label="Confirm vault password" name="confirmation" type="password" required autoComplete="new-password" />}
           {create && <p className="text-sm text-muted-foreground">Use at least {minVaultPasswordLength} characters. Keep a copy of your API tokens in case you forget this password.</p>}
