@@ -12,7 +12,7 @@
 
 Manage domains and DNS records from multiple Cloudflare accounts in one Chrome tab. Toolkit keeps API tokens in an encrypted local Vault.
 
-[![Domains dashboard with sample accounts and management emails](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
+[![Domains dashboard with domain statuses, sample accounts, and management emails](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
 
 [Browse all full-resolution screenshots](docs/screenshots/README.md)
 
@@ -52,14 +52,14 @@ Choose **Specific zone** to limit the token to selected domains, or **All zones*
 
 [![DNS Records table with sample records and both proxy states](docs/screenshots/dns-records.png)](docs/screenshots/dns-records.png)
 
-- **Find domains and records.** On **Domains**, search by domain name, sort the list, or filter by Cloudflare account and management email. In **DNS Records**, search by Type, Name, or Content.
+- **Find domains and records.** On **Domains**, review each domain’s status (**Active**, **Pending**, or **Paused**), search by domain name, sort the list, or filter by Cloudflare account and management email. In **DNS Records**, search by Type, Name, or Content.
 - **Add, edit, or delete.** Choose **Add record** above the table or **Edit** or **Delete** in a row for `A`, `AAAA`, `CNAME`, `MX`, and `TXT` records. Toolkit displays every record type. Use a full domain name or `@` for the domain itself. Check the domain, account, and record contents before confirming a deletion. [Cloudflare DNS records guide](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
 - **Change several records together.** Select rows to delete them or set **Proxied** or **DNS only** on eligible records. When search is active, the header checkbox selects matching rows.
-- **Import or export a zone file.** In **Import and Export**, use **Export** to download the entire zone as `<domain>.txt`. Import accepts BIND zone files up to 256 KiB. For eligible records, an explicit `cf-proxied` tag takes precedence over **Proxy imported DNS records**. [Cloudflare zone-file format](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
+- **Import or export a zone file.** In **Import and Export**, use **Export** to download the entire zone as `<domain>.txt`. Import accepts BIND zone files up to 256 KiB and lets you toggle **Proxy imported DNS records** between **Proxied** and **DNS only**. For eligible records, an explicit `cf-proxied` tag takes precedence over that setting. [Cloudflare zone-file format](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
 
 Use **Refresh domain** to reload the open domain’s status and DNS records.
 
-Open the menu in **Domain status** to pause Cloudflare or resume it. While paused, web traffic goes directly to the origin. To remove the domain from its Cloudflare account, choose **Remove from Cloudflare**. You can export its DNS records before entering the domain name to confirm removal. If your registrar still points to Cloudflare nameservers, DNS resolution can stop.
+Open the **Domain actions** (`⋯`) menu next to **Refresh domain** to pause or resume Cloudflare. While **Paused**, web traffic goes directly to the origin while Cloudflare continues to serve DNS. To remove the domain from its Cloudflare account, choose **Remove from Cloudflare**. You can export its DNS records before typing the domain name to confirm removal. If your registrar still points to Cloudflare nameservers, DNS resolution can stop.
 
 ## Add a domain to Cloudflare
 
