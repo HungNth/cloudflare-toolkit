@@ -5,6 +5,7 @@ export interface Zone {
   name: string;
   account: { id: string; name: string };
   status?: string;
+  paused?: boolean;
   type?: string;
   name_servers?: string[];
 }
@@ -71,6 +72,8 @@ export class ZoneCreationUnconfirmed extends Error {
     super("Cloudflare did not confirm creation. Refresh domains before retrying.");
   }
 }
+
+export class ZoneMutationUnconfirmed extends Error {}
 
 export class DnsBatchUnconfirmed extends Error {
   constructor() {
@@ -157,6 +160,7 @@ export function isCloudflareTokenRejected(error: unknown) {
 
 export function isCloudflareWriteUnconfirmed(error: unknown) {
   return (
+    error instanceof ZoneMutationUnconfirmed ||
     error instanceof DnsBatchUnconfirmed ||
     error instanceof DnsImportUnconfirmed ||
     error instanceof DnsRecordUnconfirmed ||
@@ -217,6 +221,13 @@ export async function getZone(zoneId: string, access: CloudflareAccess): Promise
     throw new Error("Cloudflare returned an invalid domain.");
   }
   return result;
+}
+
+export async function setZonePaused(zoneId: string, paused: boolean, access: CloudflareAccess) {
+  const { result } = await access((token, signal) =>
+    request<Zone>(`/zones/${encodeURIComponent(zoneId)}`, token, signal, "PATCH", { paused }),
+  );
+  if (result?.id !== zoneId || result.paused !== paused) throw new ZoneMutationUnconfirmed();
 }
 
 async function verifyAccountToken(accountId: string, access: CloudflareAccess) {
@@ -283,6 +294,21 @@ export async function createZone(domain: string, accountId: string, access: Clou
 
 function recordsPath(zoneId: string) {
   return `/zones/${encodeURIComponent(zoneId)}/dns_records`;
+}
+
+export async function deleteZone(zoneId: string, access: CloudflareAccess) {
+  const { result } = await access((token, signal) =>
+    request<{ id: string }>(`/zones/${encodeURIComponent(zoneId)}`, token, signal, "DELETE"),
+  );
+  if (result?.id !== zoneId) throw new ZoneMutationUnconfirmed();
+}
+
+export async function zoneHasRecords(zoneId: string, access: CloudflareAccess) {
+  const { result } = await access((token, signal) =>
+    request<DnsRecord[]>(`${recordsPath(zoneId)}?per_page=1`, token, signal),
+  );
+  if (!Array.isArray(result)) throw new Error("Cloudflare returned an invalid DNS record list.");
+  return result.length > 0;
 }
 
 export function listRecords(zoneId: string, access: CloudflareAccess) {

@@ -37,6 +37,7 @@ Bấm **Create Token** và đặt tên, ví dụ `Cloudflare Toolkit`. Nếu dù
 | Quyền                | Dùng để                                                                      |
 | -------------------- | ---------------------------------------------------------------------------- |
 | `Zone → Zone → Read` | Liệt kê domain mà token có quyền truy cập.                                    |
+| `Zone → Zone → Edit` | Tạm dừng, bật lại Cloudflare hoặc xóa domain (API gọi quyền này là `Zone Write`). |
 | `Zone → DNS → Edit`  | Xem và thay đổi bản ghi DNS. Tài liệu API gọi quyền này là `DNS Write`.        |
 
 Chọn **Specific zone** để giới hạn quyền cho các domain cụ thể hoặc **All zones** để bao gồm các domain thêm sau này trong tài khoản. Nếu chỉ cần xem bản ghi, dùng **Zone → DNS → Read**. Bấm **Continue to summary**, kiểm tra quyền và danh sách zone, rồi bấm **Create Token**. [Hướng dẫn tạo API Token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Danh sách quyền API Token](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
@@ -54,6 +55,8 @@ Chọn **Specific zone** để giới hạn quyền cho các domain cụ thể h
 - **Nhập hoặc xuất zone file.** Vào **Import and Export → Export** để tải toàn bộ bản ghi của domain xuống file `<domain>.txt`. Chức năng nhập nhận zone file BIND tối đa 256 KiB. Với bản ghi đủ điều kiện, tag `cf-proxied` trong file được ưu tiên trước tùy chọn **Proxy imported DNS records**. [Định dạng zone file của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
 
 Bấm **Refresh domain** để tải lại trạng thái và bản ghi DNS của domain đang mở.
+
+Mở menu trong **Domain status** để tạm dừng hoặc bật lại Cloudflare. Khi tạm dừng, lưu lượng web đi thẳng tới máy chủ gốc. Để xóa domain khỏi tài khoản Cloudflare, chọn **Remove from Cloudflare**. Bạn có thể xuất bản ghi DNS trước khi nhập tên domain để xác nhận xóa. Nếu nameserver ở nhà đăng ký vẫn trỏ về Cloudflare, domain có thể ngừng phân giải DNS.
 
 ## Thêm domain vào Cloudflare
 

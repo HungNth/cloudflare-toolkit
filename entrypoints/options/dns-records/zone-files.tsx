@@ -8,6 +8,11 @@ import { downloadFile, ErrorMessage, Field, formData, Modal, useAction } from ".
 
 const menuItemClass = "toolkit-hover block min-h-9 w-full cursor-pointer rounded-lg px-3 text-left text-sm outline-none data-highlighted:bg-accent data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
+export async function downloadZoneFile(zone: Zone, access: CloudflareAccess) {
+  const file = await exportRecords(zone.id, access);
+  downloadFile(file, `${zone.name}.txt`);
+}
+
 export function ZoneFileActions({ zone, access, email, importDisabled, onImport, heading, children }: {
   zone: Zone;
   access: CloudflareAccess;
@@ -18,11 +23,6 @@ export function ZoneFileActions({ zone, access, email, importDisabled, onImport,
   children: ReactNode;
 }) {
   const { busy, error, run } = useAction();
-
-  async function downloadZoneFile() {
-    const file = await exportRecords(zone.id, access);
-    downloadFile(file, `${zone.name}.txt`);
-  }
 
   return (
     <>
@@ -40,7 +40,7 @@ export function ZoneFileActions({ zone, access, email, importDisabled, onImport,
                   <Menu.Item nativeButton render={<button type="button" />} disabled={importDisabled}
                     className={menuItemClass} onClick={onImport}>Import DNS records</Menu.Item>
                   <Menu.Item nativeButton render={<button type="button" />} disabled={busy}
-                    className={menuItemClass} onClick={() => void run(downloadZoneFile)}>Export</Menu.Item>
+                    className={menuItemClass} onClick={() => void run(() => downloadZoneFile(zone, access))}>Export</Menu.Item>
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>

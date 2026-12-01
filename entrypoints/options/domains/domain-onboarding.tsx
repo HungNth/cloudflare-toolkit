@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -156,12 +156,14 @@ function NameserverList({ zone, copiedNameserver, copying, copy }: {
   );
 }
 
-export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refreshError }: {
+export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refreshError, actions, children }: {
   zone: Zone;
   refresh: () => void;
   refreshing: boolean;
   refreshDisabled?: boolean;
   refreshError?: string;
+  actions: ReactNode;
+  children?: ReactNode;
 }) {
   const { copiedNameserver, copying, copyError, copy } = useNameserverCopy();
 
@@ -172,10 +174,12 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
   );
   if (!zone.status) {
     return (
-      <div className="grid justify-items-start gap-2">
+      <section aria-label="Domain setup" className="grid justify-items-start gap-2">
+        {zone.paused && <strong className="text-warning">Paused</strong>}
         {refreshError && <ErrorMessage message={refreshError} />}
-        {refreshButton}
-      </div>
+        <div className="flex items-center gap-2">{refreshButton}{actions}</div>
+        {children}
+      </section>
     );
   }
 
@@ -188,9 +192,11 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
             <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 transition-transform duration-180 ease-out group-aria-expanded/button:rotate-45 motion-reduce:transition-none" />
             <span role="status">
               Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
+              {zone.paused && <strong className="ml-2 rounded bg-muted px-2 py-1 text-xs text-warning">Paused</strong>}
             </span>
           </Collapsible.Trigger>
           {refreshButton}
+          {actions}
         </div>
         {refreshError && <div className="mt-3"><ErrorMessage message={refreshError} /></div>}
         <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-180 ease-out data-starting-style:h-0 data-ending-style:h-0 motion-reduce:transition-none [&[hidden]:not([hidden='until-found'])]:hidden">
@@ -207,6 +213,7 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
           </div>
         </Collapsible.Panel>
       </Collapsible.Root>
+      {children}
       <span role="status" className="sr-only">{copiedNameserver && !copying && !copyError && `Copied ${copiedNameserver}`}</span>
       {copyError && <ErrorMessage message={`Could not copy nameserver. ${copyError}`} />}
     </section>
