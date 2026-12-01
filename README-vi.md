@@ -1,4 +1,5 @@
-<p><img src="public/icon/logo.svg" width="88" alt="" /></p>
+<div align="center">
+  <img src="public/icon/logo.svg" width="88" alt="" />
 
 # Cloudflare Toolkit
 
@@ -7,9 +8,11 @@
 ![Chrome 140 trở lên](https://img.shields.io/badge/Chrome-140%2B-1a73e8?logo=googlechrome&logoColor=white)
 [![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-24292f?logo=github)](https://github.com/HungNth/cloudflare-toolkit/releases)
 
+</div>
+
 Quản lý domain và bản ghi DNS của nhiều tài khoản Cloudflare trong cùng một tab Chrome. Toolkit lưu API token trong Vault được mã hóa trên máy.
 
-[![Dashboard Domains với các tài khoản và email quản lý mẫu](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
+[![Dashboard Domains với trạng thái domain, tài khoản và email quản lý mẫu](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
 
 [Xem bộ ảnh đầy đủ ở kích thước gốc](docs/screenshots/README.md)
 
@@ -49,14 +52,14 @@ Chọn **Specific zone** để giới hạn quyền cho các domain cụ thể h
 
 [![Bảng DNS Records với bản ghi mẫu và hai trạng thái proxy](docs/screenshots/dns-records.png)](docs/screenshots/dns-records.png)
 
-- **Tìm domain và bản ghi.** Trong **Domains**, tìm theo tên, sắp xếp hoặc lọc theo tài khoản Cloudflare và email quản lý. Trong **DNS Records**, tìm theo Type, Name hoặc Content.
+- **Tìm domain và bản ghi.** Trong **Domains**, xem nhanh trạng thái của từng domain (**Active**, **Pending** hoặc **Paused**), tìm theo tên, sắp xếp hoặc lọc theo tài khoản Cloudflare và email quản lý. Trong **DNS Records**, tìm theo Type, Name hoặc Content.
 - **Thêm, sửa hoặc xóa.** Bấm **Add record** phía trên bảng hoặc **Edit** hay **Delete** ở từng hàng để quản lý bản ghi `A`, `AAAA`, `CNAME`, `MX` và `TXT`. Toolkit hiển thị mọi loại bản ghi DNS. Nhập tên đầy đủ hoặc dùng `@` cho chính domain đang mở. Kiểm tra domain, tài khoản và nội dung bản ghi trước khi xác nhận xóa. [Hướng dẫn quản lý bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
 - **Thao tác hàng loạt.** Tích chọn các bản ghi để xóa hoặc chuyển bản ghi đủ điều kiện sang **Proxied** hay **DNS only**. Khi đang tìm kiếm, checkbox ở đầu bảng chọn các bản ghi khớp.
-- **Nhập hoặc xuất zone file.** Vào **Import and Export → Export** để tải toàn bộ bản ghi của domain xuống file `<domain>.txt`. Chức năng nhập nhận zone file BIND tối đa 256 KiB. Với bản ghi đủ điều kiện, tag `cf-proxied` trong file được ưu tiên trước tùy chọn **Proxy imported DNS records**. [Định dạng zone file của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
+- **Nhập hoặc xuất zone file.** Vào **Import and Export → Export** để tải toàn bộ bản ghi của domain xuống file `<domain>.txt`. Chức năng nhập nhận zone file BIND tối đa 256 KiB và cho phép bật/tắt **Proxy imported DNS records** giữa **Proxied** và **DNS only**. Với bản ghi đủ điều kiện, tag `cf-proxied` trong file được ưu tiên trước tùy chọn này. [Định dạng zone file của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
 
 Bấm **Refresh domain** để tải lại trạng thái và bản ghi DNS của domain đang mở.
 
-Mở menu trong **Domain status** để tạm dừng hoặc bật lại Cloudflare. Khi tạm dừng, lưu lượng web đi thẳng tới máy chủ gốc. Để xóa domain khỏi tài khoản Cloudflare, chọn **Remove from Cloudflare**. Bạn có thể xuất bản ghi DNS trước khi nhập tên domain để xác nhận xóa. Nếu nameserver ở nhà đăng ký vẫn trỏ về Cloudflare, domain có thể ngừng phân giải DNS.
+Mở menu **Domain actions** (`⋯`) cạnh **Refresh domain** để tạm dừng hoặc bật lại Cloudflare. Khi ở trạng thái **Paused**, lưu lượng web đi thẳng tới máy chủ gốc trong khi Cloudflare vẫn phục vụ DNS. Để xóa domain khỏi tài khoản Cloudflare, chọn **Remove from Cloudflare**. Bạn có thể xuất bản ghi DNS trước khi nhập tên domain để xác nhận xóa. Nếu nameserver ở nhà đăng ký vẫn trỏ về Cloudflare, domain có thể ngừng phân giải DNS.
 
 ## Thêm domain vào Cloudflare
 

@@ -30,7 +30,7 @@ These screenshots show the Chrome extension running with sample Cloudflare accou
 <table>
   <tr>
     <td width="50%" valign="top"><strong>Domains dashboard</strong><br>
-      <a href="dashboard.png"><img src="dashboard.png" alt="Domains table with sample Cloudflare accounts and management emails"></a>
+      <a href="dashboard.png"><img src="dashboard.png" alt="Domains table with domain statuses, sample Cloudflare accounts, and management emails"></a>
     </td>
     <td width="50%" valign="top"><strong>Filter Domains</strong><br>
       <a href="domain-filters.png"><img src="domain-filters.png" alt="Domains table filtered by Cloudflare account and management email"></a>
@@ -50,6 +50,22 @@ These screenshots show the Chrome extension running with sample Cloudflare accou
     </td>
     <td valign="top"><strong>Pending status and nameservers</strong><br>
       <a href="domain-pending.png"><img src="domain-pending.png" alt="Pending domain with Cloudflare nameservers and a Copied confirmation"></a>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Domain actions menu</strong><br>
+      <a href="domain-actions.png"><img src="domain-actions.png" alt="Domain actions menu showing Pause Cloudflare and Remove from Cloudflare"></a>
+    </td>
+    <td valign="top"><strong>Pause Cloudflare</strong><br>
+      <a href="domain-pause.png"><img src="domain-pause.png" alt="Pause Cloudflare confirmation dialog warning that traffic reaches the origin directly while DNS stays active"></a>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Paused domain status</strong><br>
+      <a href="domain-paused.png"><img src="domain-paused.png" alt="Domain status showing Active and Paused badges with the Domain actions menu offering Resume Cloudflare"></a>
+    </td>
+    <td valign="top"><strong>Remove from Cloudflare</strong><br>
+      <a href="domain-remove.png"><img src="domain-remove.png" alt="Remove from Cloudflare dialog with Export DNS records and a quoted domain confirmation field"></a>
     </td>
   </tr>
 </table>
@@ -86,7 +102,7 @@ These screenshots show the Chrome extension running with sample Cloudflare accou
       <a href="dns-bulk-proxy.png"><img src="dns-bulk-proxy.png" alt="Bulk proxy dialog with a mixed selection and both proxy options"></a>
     </td>
     <td valign="top"><strong>Delete DNS records in bulk</strong><br>
-      <a href="dns-bulk-delete.png"><img src="dns-bulk-delete.png" alt="Bulk DNS deletion dialog with a typed confirmation field"></a>
+      <a href="dns-bulk-delete.png"><img src="dns-bulk-delete.png" alt="Bulk DNS deletion dialog with a quoted DELETE confirmation field"></a>
     </td>
   </tr>
   <tr>
@@ -94,7 +110,7 @@ These screenshots show the Chrome extension running with sample Cloudflare accou
       <a href="dns-zone-menu.png"><img src="dns-zone-menu.png" alt="DNS toolbar menu with Import DNS records and Export items"></a>
     </td>
     <td valign="top"><strong>Import a BIND zone file</strong><br>
-      <a href="dns-import.png"><img src="dns-import.png" alt="DNS import dialog with a BIND zone file selected"></a>
+      <a href="dns-import.png"><img src="dns-import.png" alt="DNS import dialog with a BIND zone file selected and the Proxy status switch"></a>
     </td>
   </tr>
 </table>
