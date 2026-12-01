@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 import {
-  LATEST_DOWNLOAD_URL,
   UNAVAILABLE_MESSAGE,
   validateReleaseMetadata,
 } from "./release.mjs";
@@ -48,7 +47,7 @@ function escapeHtml(value) {
 
 function renderHeroReleaseControl(release) {
   if (release.available) {
-    const href = escapeHtml(LATEST_DOWNLOAD_URL);
+    const href = escapeHtml(release.downloadUrl);
     const tag = escapeHtml(release.tagName);
     return [
       '<div class="hero-actions">',

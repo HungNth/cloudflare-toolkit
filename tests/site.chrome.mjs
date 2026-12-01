@@ -188,6 +188,14 @@ async function pressKey(send, sessionId, key, windowsVirtualKeyCode) {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode }, sessionId);
 }
 
+async function clickElement(send, sessionId, selector) {
+  const box = await evaluate(send, sessionId, `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+  const x = box.left + 8;
+  const y = box.top + 8;
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 }, sessionId);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 }, sessionId);
+}
+
 function contrastRatio(rgbA, rgbB) {
   const parse = (rgb) => rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
   const luminance = ([r, g, b]) => {
@@ -435,15 +443,11 @@ try {
     { media: "screen", features: [{ name: "prefers-color-scheme", value: "dark" }] },
     page.sessionId,
   );
-  const triggerBox = await evaluate(chrome.send, page.sessionId, "document.querySelector('#theme-trigger').getBoundingClientRect().toJSON()");
-  await chrome.send("Input.dispatchMouseEvent", { type: "mousePressed", x: triggerBox.left + 8, y: triggerBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: triggerBox.left + 8, y: triggerBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
+  await clickElement(chrome.send, page.sessionId, "#theme-trigger");
   await eventually("theme menu open by pointer", () =>
     evaluate(chrome.send, page.sessionId, `!document.querySelector('#theme-menu').hidden`),
   );
-  const lightBox = await evaluate(chrome.send, page.sessionId, `document.querySelector('[data-theme-option="light"]').getBoundingClientRect().toJSON()`);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mousePressed", x: lightBox.left + 12, y: lightBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: lightBox.left + 12, y: lightBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
+  await clickElement(chrome.send, page.sessionId, '[data-theme-option="light"]');
 
   assert.equal(await evaluate(chrome.send, page.sessionId, "getComputedStyle(document.body).backgroundColor"), "rgb(252, 252, 252)");
   await chrome.send("Page.reload", {}, page.sessionId);
@@ -457,14 +461,11 @@ try {
   );
 
   // Return to System and confirm OS dark appearance takes effect live again
-  await chrome.send("Input.dispatchMouseEvent", { type: "mousePressed", x: triggerBox.left + 8, y: triggerBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: triggerBox.left + 8, y: triggerBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
+  await clickElement(chrome.send, page.sessionId, "#theme-trigger");
   await eventually("theme menu reopen for System", () =>
     evaluate(chrome.send, page.sessionId, `!document.querySelector('#theme-menu').hidden`),
   );
-  const systemBox = await evaluate(chrome.send, page.sessionId, `document.querySelector('[data-theme-option="system"]').getBoundingClientRect().toJSON()`);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mousePressed", x: systemBox.left + 12, y: systemBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
-  await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: systemBox.left + 12, y: systemBox.top + 8, button: "left", clickCount: 1 }, page.sessionId);
+  await clickElement(chrome.send, page.sessionId, '[data-theme-option="system"]');
   await eventually("System preference follows dark OS again", async () =>
     (await evaluate(chrome.send, page.sessionId, "getComputedStyle(document.body).backgroundColor")) === "rgb(20, 20, 20)",
   );
