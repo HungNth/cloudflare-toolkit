@@ -225,3 +225,45 @@ test("CLI exits non-zero without writing output file on HTTP 500, invalid JSON, 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("pages workflow supports manual dispatch with pinned actions, least privilege, and release contract", () => {
+  const pagesPath = resolve(".github/workflows/pages.yml");
+  assert.equal(existsSync(pagesPath), true, ".github/workflows/pages.yml must exist");
+
+  const pagesYaml = readFileSync(pagesPath, "utf8");
+  const releaseYaml = readFileSync(resolve(".github/workflows/release.yml"), "utf8");
+
+  assert.match(releaseYaml, /^name:\s*Release Chrome extension\s*$/m);
+  assert.match(releaseYaml, /cloudflare-toolkit-chrome\.zip/);
+
+  assert.match(pagesYaml, /^\s*workflow_dispatch:\s*$/m);
+  assert.match(pagesYaml, /^permissions:\s*\{\s*\}\s*$/m);
+  assert.match(pagesYaml, /^concurrency:\s*\r?\n\s+group:\s*pages\s*\r?\n\s+cancel-in-progress:\s*false\s*$/m);
+
+  const usesMatches = [...pagesYaml.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
+  assert.ok(usesMatches.length >= 4, "expected all workflow actions to be declared");
+  for (const ref of usesMatches) {
+    assert.match(ref, /^actions\/[a-z0-9-]+@[0-9a-f]{40}$/i, `action ref must be pinned to 40-char SHA: ${ref}`);
+  }
+
+  assert.match(pagesYaml, /^\s{2}build:\s*$/m);
+  assert.match(pagesYaml, /^\s{4}permissions:\s*\r?\n\s{6}contents:\s*read\s*$/m);
+  assert.match(pagesYaml, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
+  assert.match(pagesYaml, /node site\/release\.mjs --out "\$RUNNER_TEMP\/release\.json"/);
+  assert.match(pagesYaml, /SITE_RELEASE_FILE:\s*\$\{\{\s*runner\.temp\s*\}\}\/release\.json/);
+  assert.match(pagesYaml, /SITE_BASE_PATH:\s*\/cloudflare-toolkit\//);
+  assert.match(pagesYaml, /pnpm site:build/);
+  assert.match(pagesYaml, /upload-pages-artifact@[0-9a-f]{40}[\s\S]*path:\s*dist\/site/);
+
+  const resolveIdx = pagesYaml.indexOf("node site/release.mjs");
+  const buildIdx = pagesYaml.indexOf("pnpm site:build");
+  const uploadIdx = pagesYaml.indexOf("upload-pages-artifact");
+  assert.ok(resolveIdx > 0 && buildIdx > resolveIdx && uploadIdx > buildIdx, "release resolution must run before build and upload");
+
+  assert.match(pagesYaml, /^\s{2}deploy:\s*$/m);
+  assert.match(pagesYaml, /^\s{4}needs:\s*build\s*$/m);
+  assert.match(pagesYaml, /^\s{4}permissions:\s*\r?\n\s{6}pages:\s*write\s*\r?\n\s{6}id-token:\s*write\s*$/m);
+  assert.match(pagesYaml, /environment:\s*\r?\n\s+name:\s*github-pages\s*\r?\n\s+url:\s*\$\{\{\s*steps\.deployment\.outputs\.page_url\s*\}\}/);
+  assert.match(pagesYaml, /deploy-pages@[0-9a-f]{40}/);
+});
+
