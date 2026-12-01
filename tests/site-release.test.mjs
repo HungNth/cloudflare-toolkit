@@ -267,3 +267,93 @@ test("pages workflow supports manual dispatch with pinned actions, least privile
   assert.match(pagesYaml, /deploy-pages@[0-9a-f]{40}/);
 });
 
+function matchWorkflowPathPattern(pattern, filePath) {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*\//g, "(?:.*/)?")
+    .replace(/\*\*/g, ".*")
+    .replace(/\*/g, "[^/]*");
+  return new RegExp(`^${escaped}$`).test(filePath);
+}
+
+test("pages workflow triggers on relevant main pushes and successful Release Chrome extension runs", () => {
+  const pagesYaml = readFileSync(resolve(".github/workflows/pages.yml"), "utf8");
+  const releaseYaml = readFileSync(resolve(".github/workflows/release.yml"), "utf8");
+  const releaseNameMatch = releaseYaml.match(/^name:\s*(.+?)\s*$/m);
+  assert.ok(releaseNameMatch, "release workflow must have a name");
+  const releaseWorkflowName = releaseNameMatch[1];
+
+  const pushBlock = pagesYaml.match(/^\s{2}push:\s*\r?\n([\s\S]*?)(?=^\s{2}[a-z_]+:|^\S)/m);
+  assert.ok(pushBlock, "pages.yml must define push trigger");
+  assert.match(pushBlock[1], /branches:\s*\[\s*main\s*\]/);
+
+  const pathsBlock = pushBlock[1].match(/paths:\s*\r?\n((?:\s+-\s+.+\r?\n?)+)/);
+  assert.ok(pathsBlock, "push trigger must filter paths");
+  const patterns = pathsBlock[1]
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.replace(/^-\s+['"]?|['"]?$/g, ""));
+
+  const relevantPaths = [
+    "site/index.html",
+    "site/release.mjs",
+    ".github/workflows/pages.yml",
+    "public/icon/logo.svg",
+    "docs/screenshots/dashboard.png",
+    "docs/screenshots/dns-records.png",
+    "docs/screenshots/connections.png",
+    "docs/screenshots/settings.png",
+    "package.json",
+    "pnpm-lock.yaml",
+  ];
+  for (const filePath of relevantPaths) {
+    assert.equal(
+      patterns.some((pattern) => matchWorkflowPathPattern(pattern, filePath)),
+      true,
+      `expected push paths to match ${filePath}`,
+    );
+  }
+
+  const unrelatedPaths = [
+    "README.md",
+    "entrypoints/options/dashboard.tsx",
+    "lib/cloudflare.ts",
+    "tests/dashboard.chrome.mjs",
+    "docs/screenshots/vault-reset.png",
+  ];
+  for (const filePath of unrelatedPaths) {
+    assert.equal(
+      patterns.some((pattern) => matchWorkflowPathPattern(pattern, filePath)),
+      false,
+      `expected push paths NOT to match ${filePath}`,
+    );
+  }
+
+  assert.match(
+    pagesYaml,
+    new RegExp(
+      `workflow_run:\\s*\\r?\\n\\s+workflows:\\s*\\['${releaseWorkflowName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'\\]\\s*\\r?\\n\\s+types:\\s*\\[completed\\]`,
+    ),
+  );
+
+  assert.match(
+    pagesYaml,
+    /^\s{4}if:\s*\$\{\{\s*github\.event_name != 'workflow_run' \|\| github\.event\.workflow_run\.conclusion == 'success'\s*\}\}\s*$/m,
+  );
+
+  const shouldRunBuild = (eventName, conclusion) =>
+    eventName !== "workflow_run" || conclusion === "success";
+  assert.equal(shouldRunBuild("push", undefined), true);
+  assert.equal(shouldRunBuild("workflow_dispatch", undefined), true);
+  assert.equal(shouldRunBuild("workflow_run", "success"), true);
+  assert.equal(shouldRunBuild("workflow_run", "failure"), false);
+  assert.equal(shouldRunBuild("workflow_run", "cancelled"), false);
+
+  assert.match(
+    pagesYaml,
+    /ref:\s*\$\{\{\s*github\.event_name == 'workflow_run' && github\.event\.repository\.default_branch \|\| github\.sha\s*\}\}/,
+  );
+});
+
+
