@@ -11,6 +11,8 @@ export default defineBackground(() => {
       if (dashboard?.id !== undefined) {
         const active = await browser.tabs.update(dashboard.id, { active: true });
         await browser.windows.update(active?.windowId ?? dashboard.windowId, { focused: true });
+        // An unlocked or still-loading dashboard may have no Vault screen listening.
+        void browser.runtime.sendMessage({ type: "focus-vault-password", tabId: dashboard.id }).catch(() => {});
       } else {
         await browser.tabs.create({ url: dashboardUrl });
       }

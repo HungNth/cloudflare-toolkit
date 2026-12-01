@@ -1,19 +1,81 @@
+<p><img src="public/icon/logo.svg" width="88" alt="" /></p>
+
 # Cloudflare Toolkit
 
-Cloudflare Toolkit là extension Chrome để xem domain và quản lý bản ghi DNS của nhiều tài khoản Cloudflare trong cùng một tab.
+**English** · [Tiếng Việt](README-vi.md)
 
-## Cài vào Chrome
+![Chrome 140+](https://img.shields.io/badge/Chrome-140%2B-1a73e8?logo=googlechrome&logoColor=white)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-24292f?logo=github)](https://github.com/HungNth/cloudflare-toolkit/releases)
 
-Cần Chrome 140 trở lên.
+Manage domains and DNS records from multiple Cloudflare accounts in one Chrome tab. Toolkit keeps API tokens in an encrypted local Vault.
 
-1. [Tải extension cho Chrome](https://github.com/HungNth/cloudflare-toolkit/releases/latest/download/cloudflare-toolkit-chrome.zip) rồi giải nén.
-2. Mở `chrome://extensions` và bật **Developer mode**.
-3. Bấm **Load unpacked** rồi chọn thư mục vừa giải nén có chứa `manifest.json`.
-4. Bấm biểu tượng **Cloudflare Toolkit** trên thanh công cụ hoặc trong menu Extensions để mở dashboard.
+[![Domains dashboard with sample accounts and management emails](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
 
-### Build từ mã nguồn
+[Browse all full-resolution screenshots](docs/screenshots/README.md)
 
-Cần Node.js 22.12.0 trở lên và pnpm 12.23.0. [Cách cài pnpm](https://pnpm.io/installation)
+## Install in Chrome
+
+1. [Download the Chrome extension ZIP](https://github.com/HungNth/cloudflare-toolkit/releases/latest/download/cloudflare-toolkit-chrome.zip) and extract it. You can also [build from source](#build-from-source).
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Select **Load unpacked** and choose the folder containing `manifest.json`.
+4. Click the **Cloudflare Toolkit** icon in the Chrome toolbar or Extensions menu to open the dashboard.
+
+## Set up the Vault and add a Connection
+
+1. Open Toolkit and choose a Vault password of at least 12 characters, then select **Create vault**. If Toolkit shows **Unlock your vault**, type your password and press Enter. To move a Vault to this profile, select **Restore from backup** and enter the password used to export it.
+2. Create a scoped Cloudflare API token with the permissions below.
+3. In Toolkit, select **Add connection**. Enter a **Management email** to identify the Connection, paste the API token, and select **Save connection**. Toolkit recognizes `cfat_` as an Account API Token and `cfut_` as a User API Token. For other prefixes, choose **Token type** manually.
+4. Open **Domains**. Select a domain and, when several Connections can reach it, choose the Connection to use.
+
+### Cloudflare API token permissions
+
+- **User API Token** can be scoped to specific domains. Create one under **My Profile → API Tokens**. [Open API Tokens](https://dash.cloudflare.com/profile/api-tokens)
+- **Account API Token** belongs to one Cloudflare account. Select the account and open **Manage account → Account API tokens**. [Cloudflare Account API Token guide](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
+
+Select **Create Token** and name it, for example `Cloudflare Toolkit`. If you start with the **Edit zone DNS** template, check that the summary includes **Zone → Zone → Read**.
+
+| Permission          | What it allows                                                        |
+| ------------------- | --------------------------------------------------------------------- |
+| `Zone → Zone → Read` | List the domains the token can access.                                |
+| `Zone → DNS → Edit`  | View and change DNS records. The API documentation calls it DNS Write. |
+
+Choose **Specific zone** to limit the token to selected domains, or **All zones** to include future domains in that account. Use **Zone → DNS → Read** for read-only DNS access. Select **Continue to summary**, review the permissions and zones, then choose **Create Token**. [Create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Cloudflare permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
+
+> [!IMPORTANT]
+> Cloudflare shows the token value once. Save it in a password manager and keep it out of issues, chat, and source code.
+
+## Manage DNS
+
+[![DNS Records table with sample records and both proxy states](docs/screenshots/dns-records.png)](docs/screenshots/dns-records.png)
+
+- **Find domains and records.** On **Domains**, search by domain name, sort the list, or filter by Cloudflare account and management email. In **DNS Records**, search by Type, Name, or Content.
+- **Add, edit, or delete.** Choose **Add record** above the table or **Edit** or **Delete** in a row for `A`, `AAAA`, `CNAME`, `MX`, and `TXT` records. Toolkit displays every record type. Use a full domain name or `@` for the domain itself. Check the domain, account, and record contents before confirming a deletion. [Cloudflare DNS records guide](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
+- **Change several records together.** Select rows to delete them or set **Proxied** or **DNS only** on eligible records. When search is active, the header checkbox selects matching rows.
+- **Import or export a zone file.** In **Import and Export**, use **Export** to download the entire zone as `<domain>.txt`. Import accepts BIND zone files up to 256 KiB. For eligible records, an explicit `cf-proxied` tag takes precedence over **Proxy imported DNS records**. [Cloudflare zone-file format](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
+
+Use **Refresh domain** to reload the open domain’s status and DNS records.
+
+## Add a domain to Cloudflare
+
+1. In **Domains**, select **Add domain**, choose an **Account API Token** Connection, and enter the apex domain you already own, such as `example.com`. If this Connection has no visible domains, enter the **Account ID** shown in Cloudflare Dashboard. [Find your Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
+2. Select **Create zone** to start **Full setup**. Cloudflare lists Zone Edit or DNS Edit for the create-zone API. [Create Zone API permissions](https://developers.cloudflare.com/api/resources/zones/methods/create/)
+3. Before changing nameservers on a live domain, import and verify its existing DNS records. Copy the assigned nameservers from **Domain status** and enter them at your registrar. [Cloudflare Full setup guide](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
+4. Select **Refresh domain** to check when Cloudflare changes the status from **Pending** to **Active**.
+
+## Connections, appearance, and backups
+
+- **Connections.** Use **Replace token** when a token expires. After changing token permissions or scope, select **Refresh domains**. **Remove** clears the saved Connection from Toolkit. Revoke the token itself on the Cloudflare **API Tokens** page.
+- **Appearance.** Choose **System**, **Dark**, or **Light** in **Settings** or the header’s **Theme** menu. **System** follows your computer and is the default.
+- **Vault password.** Use **Lock vault** to lock every Toolkit tab. Closing the tab keeps the Vault open for the current Chrome session. To change the password, go to **Settings → Change vault password** and enter your current password first.
+- **Toolkit backups.** Export from **Settings** and confirm your Vault password to save an encrypted copy of Connections and preferences. To restore into an existing Vault, enter the backup’s password to preview it and the current Vault password to confirm replacement. Existing backups use the password they were exported with.
+
+If you forget the Vault password, use **Forgot password? → Clear vault**, then create a Vault and add your Connections again.
+
+## Develop and release
+
+### Build from source
+
+Requires [Node.js](https://nodejs.org/en/download) 22.12.0 or later and [pnpm](https://pnpm.io/installation) 12.23.0.
 
 ```sh
 git clone https://github.com/HungNth/cloudflare-toolkit.git
@@ -22,64 +84,10 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-1. Nhập `chrome://extensions` vào thanh địa chỉ Chrome rồi bật **Developer mode**.
-2. Bấm **Load unpacked** và chọn thư mục `.output/chrome-mv3` trong repo. [Hướng dẫn nạp extension của Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
-3. Bấm biểu tượng **Cloudflare Toolkit** để mở dashboard.
+Load `.output/chrome-mv3` via **Load unpacked** in `chrome://extensions`. After rebuilding, select **Reload** on the Toolkit card. [Chrome’s unpacked extension guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
 
-Sau khi build lại, bấm **Reload** trên thẻ Cloudflare Toolkit ở `chrome://extensions` để nạp bản mới.
+### Test and package
 
-### Phát hành bản ZIP
-
-Cập nhật `version` trong `package.json`, rồi push tag khớp phiên bản đó, ví dụ `v0.2.0`. GitHub Actions chạy `pnpm zip` trên commit được gắn tag và đính kèm `cloudflare-toolkit-chrome.zip` vào Release.
-
-## Tạo API Token trên Cloudflare
-
-- **User API Token** phù hợp khi chỉ muốn cấp quyền cho từng domain. Tạo tại **My Profile → API Tokens**. [Mở trang API Tokens](https://dash.cloudflare.com/profile/api-tokens)
-- **Account API Token** thuộc một tài khoản Cloudflare. Chọn tài khoản rồi vào **Manage account → Account API tokens**. [Hướng dẫn tạo Account API Token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
-
-1. Bấm **Create Token** và đặt tên, ví dụ `Cloudflare Toolkit`. Nếu dùng mẫu **Edit zone DNS**, kiểm tra quyền đọc zone trong phần tóm tắt. Toolkit dùng các quyền sau:
-
-   | Quyền | Dùng để |
-   | --- | --- |
-   | `Zone → Zone → Read` | Liệt kê domain mà token có quyền truy cập |
-   | `Zone → DNS → Edit` | Xem, thêm, sửa và xóa bản ghi DNS. Tài liệu API gọi quyền này là `DNS Write`. |
-
-2. Chọn **Specific zone** nếu chỉ cần quyền với các domain cụ thể. Chọn **All zones** trong tài khoản cần quản lý nếu muốn quyền bao phủ cả domain thêm sau này. Nếu chỉ cần xem bản ghi, dùng `Zone → DNS → Read`.
-3. Chọn **Continue to summary**, kiểm tra lại quyền và danh sách zone, rồi bấm **Create Token**. Sao chép token để nhập vào Toolkit.
-
-[Hướng dẫn tạo API Token của Cloudflare](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [Danh sách quyền API Token](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
-
-> [!IMPORTANT]
-> Cloudflare chỉ hiện giá trị token một lần. Hãy lưu token trong trình quản lý mật khẩu và tránh dán vào issue, chat hoặc mã nguồn.
-
-## Thêm kết nối và sửa DNS
-
-1. Lần đầu mở Toolkit, đặt mật khẩu vault dài ít nhất 12 ký tự rồi bấm **Create vault**.
-2. Bấm **Add connection**. Điền **Management email** để nhận ra kết nối khi có nhiều token, chọn **Token type**, nhập token rồi bấm **Save connection**. Toolkit tự tải domain theo quyền của token. Email là nhãn do bạn nhập.
-3. Trong **Domains**, chọn domain cần sửa. Bảng này hiện tên tài khoản Cloudflare và email quản lý. Nếu nhiều kết nối cùng truy cập được domain, chọn kết nối muốn dùng.
-4. Trong **DNS Records**, bấm **Add record** để thêm, **Edit** để sửa hoặc **Delete** để xóa. Kiểm tra tài khoản, domain và giá trị bản ghi trước khi xác nhận xóa.
-
-Toolkit hiển thị mọi loại bản ghi DNS. Các thao tác thêm, sửa và xóa áp dụng cho `A`, `AAAA`, `CNAME`, `MX` và `TXT`. Trong ô **Name**, nhập tên đầy đủ hoặc dùng `@` cho chính domain đang mở. [Hướng dẫn quản lý bản ghi DNS của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)
-
-Trong **DNS Records → Import and Export**, chọn **Export** để tải toàn bộ bản ghi của domain xuống file `<domain>.txt`. Chọn **Import DNS records** để tải lên zone file BIND tối đa 256 KiB. Tùy chọn **Proxy imported DNS records** áp dụng cho các bản ghi đủ điều kiện khi file không chỉ định `cf-proxied`. [Định dạng zone file của Cloudflare](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/)
-
-Khi token hết hạn, vào **Connections → Replace token** để thay token. Nếu vừa đổi quyền hoặc phạm vi zone, bấm **Refresh domains** để tải lại danh sách. **Remove** chỉ gỡ kết nối khỏi Toolkit. Muốn thu hồi token, dùng trang **API Tokens** của Cloudflare.
-
-## Thêm domain vào Cloudflare
-
-1. Trong **Domains**, bấm **Add domain**, chọn kết nối **Account API Token** và nhập domain gốc đã sở hữu, ví dụ `example.com`. Nếu kết nối chưa thấy domain nào, sao chép **Account ID** từ Cloudflare Dashboard rồi nhập vào Toolkit. [Cách tìm Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
-2. Bấm **Create zone** để tạo zone kiểu **Full setup**. Tài liệu Cloudflare liệt kê `Zone Edit` hoặc `DNS Edit` cho API tạo zone. [Quyền API tạo zone](https://developers.cloudflare.com/api/resources/zones/methods/create/)
-3. Nếu domain đang chạy website hoặc email, vào **Import and Export → Import DNS records** để nhập và kiểm tra bản ghi hiện có trước khi đổi nameserver. Bấm **Copy** bên cạnh từng nameserver rồi dán vào ô tương ứng tại nhà đăng ký. [Nhập bản ghi DNS](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) · [Hướng dẫn Full setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
-4. Mở lại domain và bấm **Refresh domains** để xem Cloudflare đã chuyển trạng thái từ **Pending** sang **Active** chưa.
-
-## Khóa vault
-
-Toolkit mã hóa token trước khi lưu trên máy. Đóng tab Toolkit vẫn giữ vault mở trong phiên Chrome hiện tại. Bấm **Lock vault** để khóa mọi tab Toolkit ngay. Sau khi khởi động lại Chrome, bấm **Unlock vault** và nhập lại mật khẩu.
-
-Nếu quên mật khẩu, chọn **Forgot password? → Clear vault** để xóa kho cục bộ. Sau đó tạo vault mới và thêm lại các kết nối.
-
-## Phát triển và kiểm thử
-
-- `pnpm dev` chạy WXT ở chế độ phát triển cho Chrome.
-- `pnpm typecheck` kiểm tra TypeScript.
-- `pnpm build` rồi `pnpm test:chrome` chạy kiểm thử trên Chrome với API Cloudflare giả lập. Nếu Chrome nằm ngoài đường dẫn mặc định trên macOS, đặt `TOOLKIT_CHROME_PATH` trỏ tới tệp thực thi của Chrome.
+- `pnpm dev` runs WXT in development mode.
+- `pnpm typecheck` checks TypeScript. Run `pnpm build` followed by `pnpm test:chrome` to exercise the extension in Chrome against mocked Cloudflare responses. Set `TOOLKIT_CHROME_PATH` to your Chrome executable when it differs from the test’s default macOS path.
+- `pnpm zip` packages the extension. To publish the ZIP on GitHub, update `version` in `package.json` and push the matching tag, for example `v0.2.0`. GitHub Actions builds from that tag and attaches `cloudflare-toolkit-chrome.zip` to its Release.
