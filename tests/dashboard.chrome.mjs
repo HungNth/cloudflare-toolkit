@@ -96,14 +96,14 @@ async function evaluate(session, expression) {
   return result.result.value;
 }
 
-async function pressKey(session, key, windowsVirtualKeyCode) {
+async function pressKey(session, key, windowsVirtualKeyCode, modifiers = 0) {
   const code = key === ' ' ? 'Space' : key;
   await send('Input.dispatchKeyEvent', {
     type: key === 'Enter' ? 'keyDown' : 'rawKeyDown',
-    key, code, windowsVirtualKeyCode,
+    key, code, windowsVirtualKeyCode, modifiers,
     ...(key === 'Enter' ? { text: '\r' } : {}),
   }, session);
-  if (key !== 'Enter') await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode }, session);
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers }, session);
 }
 
 const zoneA = { id: "zone-a", name: "example.test", status: "active", account: { id: "a".repeat(32), name: "Acme" } };
@@ -3062,9 +3062,11 @@ async function exerciseAccessibleMotion(output, url) {
         }
         // Quick open/close/reopen settles on open
         await pressKey(tab.id, "Enter", 13);
-        await delay(30);
+        await eventually("Keyboard focus entered the Theme menu", () =>
+          evaluate(tab.id, `Boolean(document.activeElement.closest('[role="menu"]'))`));
         await pressKey(tab.id, "Escape", 27);
-        await delay(30);
+        await eventually("Keyboard focus returned to the Theme trigger", () =>
+          evaluate(tab.id, `document.activeElement.matches(${JSON.stringify(themeBtn)})`));
         await pressKey(tab.id, "Enter", 13);
         await expectThemeMenu(tab, "System");
         await pressKey(tab.id, "Escape", 27);
@@ -4677,11 +4679,21 @@ async function exerciseToolbar(output, url) {
     assert.equal((await toolkitPages()).length, 1);
     return attachDashboard(page.targetId);
   };
+  const passwordFocused = `document.activeElement.matches('input[name="password"]')`;
+  const unlockFromKeyboard = async (tab) => {
+    await eventually("Vault password focused by toolbar", () => evaluate(tab.id, passwordFocused));
+    for (const text of password) {
+      await send("Input.dispatchKeyEvent", { type: "char", text }, tab.id);
+    }
+    await pressKey(tab.id, "Enter", 13);
+    await see(tab, "Domains", "h1");
+  };
 
   let tab = await openFromToolbar(6);
   await see(tab, "Set up your vault", "h1");
   assert.equal((await toolkitPages()).length, 1);
-  await pressKey(tab.id, "Tab", 9);
+  await eventually("First Vault setup field focused", () => evaluate(tab.id, passwordFocused));
+  await pressKey(tab.id, "Tab", 9, 8);
   assert(await evaluate(tab.id, `document.activeElement.matches('${themeTrigger}:focus-visible')`));
   await pressKey(tab.id, "ArrowDown", 40);
   await expectThemeMenu(tab, "System");
@@ -4699,13 +4711,32 @@ async function exerciseToolbar(output, url) {
   await see(tab, "Domains", "h1");
   await click(tab, "Lock vault");
   await see(tab, "Unlock your vault", "h1");
+  const cancelFocused = `document.activeElement.closest('[role="alertdialog"]') &&
+    document.activeElement.textContent.trim() === "Cancel"`;
+  await click(tab, "Forgot password?");
+  await eventually("Vault reset dialog focused", () => evaluate(tab.id, cancelFocused));
+  await launch();
+  await eventually("Toolkit tab focused with reset dialog open", () => evaluate(tab.id, "document.hasFocus()"));
+  assert(await evaluate(tab.id, cancelFocused));
+  await pressKey(tab.id, "Tab", 9);
+  await eventually("Clear vault still receives keyboard focus", () => evaluate(tab.id,
+    `document.activeElement.closest('[role="alertdialog"]') && document.activeElement.textContent.trim() === "Clear vault"`));
+  await pressKey(tab.id, "Tab", 9, 8);
+  assert(await evaluate(tab.id, cancelFocused));
+  await click(tab, "Cancel", '[role="alertdialog"]');
+  await eventually("Vault reset dialog closed", () => evaluate(tab.id, `!document.querySelector('[role="alertdialog"]:not([data-closed])')`));
+  assert.equal(await evaluate(tab.id, passwordFocused), false);
+  await launch();
+  await unlockFromKeyboard(tab);
+  assert.deepEqual((await toolkitPages()).map(({ targetId }) => targetId), [tab.targetId]);
+
+  await click(tab, "Lock vault");
+  await see(tab, "Unlock your vault", "h1");
   await send("Target.closeTarget", { targetId: tab.targetId });
 
   tab = await openFromToolbar();
   await see(tab, "Unlock your vault", "h1");
-  await fill(tab, "password", password);
-  await click(tab, "Unlock vault");
-  await see(tab, "Domains", "h1");
+  await unlockFromKeyboard(tab);
   await send("Target.closeTarget", { targetId: tab.targetId });
 
   tab = await openFromToolbar();
@@ -4723,7 +4754,7 @@ async function exerciseToolbar(output, url) {
   await see(tab, "Edit DNS record", '[role="dialog"]');
   assert.equal(await evaluate(tab.id, `document.querySelector('[role="dialog"] input[name="content"]').value`), "192.0.2.200");
 
-  console.log("toolbar: new, locked, and unlocked Vault, keyboard theme menu, and existing DNS edit preserved");
+  console.log("toolbar: Vault setup focus, keyboard unlock in new and reused tabs, dialog focus, keyboard theme menu, and preserved DNS edit");
 }
 
 try {
