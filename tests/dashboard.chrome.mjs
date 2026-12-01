@@ -1786,8 +1786,26 @@ async function exerciseZoneFileImport(tab, pending) {
   }
 
   await openImport();
-  const proxy = `${dialog} input[type="checkbox"]`;
-  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxy)})?.checked`), true);
+  assert.equal(await evaluate(tab.id, `document.querySelectorAll('${dialog} input[type="checkbox"]').length`), 0);
+  const proxySwitch = `${dialog} button[role="switch"]`;
+  const switchMeta = await evaluate(tab.id, `(() => {
+    const sw = document.querySelector(${JSON.stringify(proxySwitch)});
+    if (!sw) return null;
+    const labelledBy = sw.getAttribute("aria-labelledby");
+    const describedBy = sw.getAttribute("aria-describedby");
+    return {
+      checked: sw.getAttribute("aria-checked"),
+      text: sw.textContent.trim(),
+      labelText: labelledBy ? document.getElementById(labelledBy)?.textContent.trim() : null,
+      helpText: describedBy ? document.getElementById(describedBy)?.textContent.trim() : null,
+    };
+  })()`);
+  assert.deepEqual(switchMeta, {
+    checked: "true",
+    text: "Proxied",
+    labelText: "Proxy imported DNS records",
+    helpText: "Cloudflare uses cf-proxied tags in the file when present.",
+  });
   const before = imports().length;
   const fixture = pending ? maxImportZoneFile : importZoneFile;
   if (pending) {
@@ -1795,7 +1813,18 @@ async function exerciseZoneFileImport(tab, pending) {
     await see(tab, "256 KiB", `${dialog} [role="alert"]`);
     assert.equal(imports().length, before);
   } else {
-    await clickElement(tab, proxy);
+    await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)}).focus()`);
+    await pressKey(tab.id, " ", 32);
+    await eventually("import switch toggled off by Space", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "false" &&
+       document.querySelector(${JSON.stringify(proxySwitch)})?.textContent.trim() === "DNS only"`));
+    await clickElement(tab, proxySwitch);
+    await eventually("import switch toggled on by click", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "true" &&
+       document.querySelector(${JSON.stringify(proxySwitch)})?.textContent.trim() === "Proxied"`));
+    await clickElement(tab, proxySwitch);
+    await eventually("import switch toggled back to DNS only", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "false"`));
   }
   const reads = requests.length;
   await submit(fixture);
@@ -1825,6 +1854,7 @@ async function exerciseZoneFileImport(tab, pending) {
     importFailure = { networkError: true };
     await submit(importZoneFile);
     await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+    assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)})?.disabled`), true);
     await click(tab, "Reload DNS records", dialog);
     await see(tab, "imported.example.co.uk", "table");
     assert.equal(imports().length, before + 3);
@@ -3261,6 +3291,49 @@ async function exerciseAccessibleMotion(output, url) {
         if (!reducedMotion) {
           assert(dlgOut.some(({ value }) => value !== null && value > 0 && value < 1), `Dialog should fade out: ${JSON.stringify(dlgOut)}`);
         }
+
+        // Import DNS records ProxySwitch slide, cloud color, and focus indicator (#107)
+        await click(tab, "Import and Export");
+        await see(tab, "Import DNS records", '[role="menu"]');
+        await click(tab, "Import DNS records", '[role="menu"]');
+        await see(tab, "Import DNS records", '[role="dialog"]');
+        const importSwitch = '[role="dialog"] button[role="switch"]';
+        await eventually("import switch rendered", () => evaluate(tab.id,
+          `document.querySelector(${JSON.stringify(importSwitch)})?.getAttribute("aria-checked") === "true"`));
+        await evaluate(tab.id, `document.querySelector(${JSON.stringify(importSwitch)}).focus()`);
+        await pressKey(tab.id, "Tab", 9);
+        await pressKey(tab.id, "Tab", 9, 8);
+        await expectFocusImmediate(tab);
+        const importSamples = await sampleMotion(
+          tab,
+          `(() => {
+            const s = document.querySelector(${JSON.stringify(importSwitch)});
+            const t = s.querySelector('span > span');
+            const c = s.querySelector('svg');
+            return { x: Math.round(t.getBoundingClientRect().x * 10) / 10, fill: getComputedStyle(c.querySelector('path')).fill };
+          })()`,
+          async () => {
+            await pressKey(tab.id, " ", 32);
+            const imm = await evaluate(tab.id, `(() => {
+              const s = document.querySelector(${JSON.stringify(importSwitch)});
+              return { checked: s.getAttribute('aria-checked'), text: s.textContent.trim() };
+            })()`);
+            assert.equal(imm.checked, "false");
+            assert.equal(imm.text, "DNS only");
+          },
+          reducedMotion ? 80 : 220,
+        );
+        assert.equal(importSamples.at(-1).value.fill, expectedOffCloud);
+        assert(importSamples.at(-1).value.x < importSamples[0].value.x - 12, `Thumb must slide left: ${JSON.stringify(importSamples)}`);
+        if (!reducedMotion) {
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.x }))).length >= 3);
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.fill }))).length >= 3);
+        } else {
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.x }))).length <= 2);
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.fill }))).length <= 2);
+        }
+        await pressKey(tab.id, "Escape", 27);
+        await eventually("import dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
 
         // Back to Domains for next cycle
         await click(tab, "Back to domains");

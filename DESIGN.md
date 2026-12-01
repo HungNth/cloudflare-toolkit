@@ -353,7 +353,7 @@ Bundle `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` lo
 
 Use the same short transitions on Vault screens and in the Toolkit dashboard in both themes. Buttons, links, and menu items ease into their hover colors. Keyboard focus indicators appear immediately. When the system requests reduced motion, show the final state of every interaction immediately.
 
-In the add, edit, and bulk edit record dialogs, slide the Proxy status switch thumb for about 150 ms and transition the cloud between gray and orange. Update the label and accessible switch state as soon as the user toggles it. When the user expands or collapses the Domain status card, animate the setup guidance to its new height over about 180 ms and rotate the chevron in sync.
+In the add, edit, bulk edit, and import record dialogs, slide the Proxy status switch thumb for about 150 ms and transition the cloud between gray and orange. Update the label and accessible switch state as soon as the user toggles it. When the user expands or collapses the Domain status card, animate the setup guidance to its new height over about 180 ms and rotate the chevron in sync.
 
 On dashboard navigation, fade in the incoming page content over about 150 ms. Keep the header and sidebar steady. Record searches, checkbox selections, and data refreshes update the current table in place. Locking the Vault removes protected content immediately.
 
@@ -440,11 +440,11 @@ Give **Type** a fixed width of 112px and display each record type on one line. G
 
 Use the table's normal text size for **Name** and **Content**, with `JetBrains Mono Variable` monospace for both values. In the read-only **Proxy status** column, pair a gray cloud with **DNS only** and an orange cloud (`link`) with **Proxied**. Show a dash for record types such as MX and TXT that do not support proxying.
 
-Use the same cloud icons, colors, and labels in the add, edit, and bulk edit record dialogs. For a single proxy state, group the switch, cloud, and label into one click target. Give the switch a visible keyboard focus indicator and support Space to toggle it. Apply the change when the user saves.
+Use the same cloud icons, colors, and labels in the add, edit, bulk edit, and import record dialogs. For a single proxy state, group the switch, cloud, and label into one click target. Give the switch a visible keyboard focus indicator and support Space to toggle it. Apply the change when the user saves.
 
 Offer **Import and Export** on the DNS Records page for the open domain. In the setup guidance for a **Pending** domain, direct users to this control to import existing records before changing nameservers at their registrar. The same control is available on an **Active** domain.
 
-**Export** downloads the full Cloudflare zone file as `<domain>.txt`, regardless of row selection. For **Import**, let the user choose a zone file and review **Proxy imported DNS records**, selected by default, before submitting. A record's explicit `cf-proxied` tag takes precedence over this choice. After import, refresh the table and show the parsed and added counts when Cloudflare returns them.
+**Export** downloads the full Cloudflare zone file as `<domain>.txt`, regardless of row selection. For **Import**, let the user choose a zone file and review **Proxy imported DNS records** using the shared **Proxy status** toggle switch (`Proxied` / `DNS only`, defaulting to **Proxied**) before submitting. A record's explicit `cf-proxied` tag takes precedence over this choice. After import, refresh the table and show the parsed and added counts when Cloudflare returns them.
 
 Use a header checkbox to select all records shown by the current search. Show its indeterminate state when only some of those records are selected. When the query changes, keep the checkmarks on records still shown and deselect any records the search hides. Clear the selection when the user leaves the domain. Show **Edit n records** and **Delete n records** when the selection is nonempty. Count proxy-eligible records for **Edit** and all selected records for **Delete**. Disable **Edit** when the selection contains no eligible records.
 

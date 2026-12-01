@@ -14,13 +14,19 @@ export function ProxyStatus({ proxied, animateCloud = false }: { proxied: boolea
   );
 }
 
-export function ProxySwitch({ checked, onCheckedChange, disabled }: {
+export function ProxySwitch({ checked, onCheckedChange, disabled, ariaLabel = "Proxy status", ariaLabelledBy, ariaDescribedBy }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
 }) {
   return (
-    <Switch.Root nativeButton render={<button type="button" />} aria-label="Proxy status"
+    <Switch.Root nativeButton render={<button type="button" />}
+      aria-label={ariaLabelledBy ? undefined : ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      aria-describedby={ariaDescribedBy}
       checked={checked} onCheckedChange={onCheckedChange} disabled={disabled}
       className="group inline-flex min-h-9 w-fit cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm transition-[background-color,border-color] duration-150 ease-out hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none">
       <span aria-hidden="true" className="flex h-5 w-9 shrink-0 items-center rounded-full border border-control bg-card p-0.5 transition-[background-color,border-color] duration-150 ease-out group-data-checked:border-primary group-data-checked:bg-primary motion-reduce:transition-none">
