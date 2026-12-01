@@ -3406,13 +3406,23 @@ async function exerciseDomainPause(output, url) {
     await click(tab, "Pause Cloudflare", '[role="menu"]');
     await click(tab, "Pause Cloudflare", dialog);
   };
+  pauseResponse = { status: 401 };
+  await choosePause();
+  await see(tab, "Check the token and its permissions.", setup);
+  assert.equal(await evaluate(tab.id, `document.querySelector('${setup}').textContent.includes("Zone Write")`), false);
   pauseResponse = { status: 403 };
   await choosePause();
+  await see(tab, "Zone Write", setup);
+  await click(tab, "Back to domains");
+  await openZoneWithConnection(tab, zoneA.name, secondEmail);
+  assert.equal(await evaluate(tab.id, `document.querySelector('${setup}').textContent.includes("Zone Write")`), false);
+  await click(tab, "Back to domains");
+  await openZoneWithConnection(tab, zoneA.name, firstEmail);
   await see(tab, "Zone Write", setup);
   await click(tab, "Choose a different connection", setup);
   await click(tab, secondEmail, '[role="dialog"]');
   await see(tab, secondEmail, "main dl");
-  assert.equal(requests.slice(start).filter(({ method }) => method === "PATCH").length, 3);
+  assert.equal(requests.slice(start).filter(({ method }) => method === "PATCH").length, 4);
   pauseResponse = { networkError: true, apply: true };
   await choosePause();
   await see(tab, "did not confirm", setup);
@@ -3447,7 +3457,7 @@ async function exerciseDomainPause(output, url) {
   await click(tab, "Resume Cloudflare", '[role="menu"]');
   await eventually("confirmed resume", () => evaluate(tab.id, `!document.querySelector('${setup}').textContent.includes("Paused")`));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method === "PATCH").map(({ token }) => token),
-    [secondToken, firstToken, firstToken, secondToken, secondToken, firstToken]);
+    [secondToken, firstToken, firstToken, firstToken, secondToken, secondToken, firstToken]);
   assert.equal(writes().length, writesBeforeRefresh + 2);
   console.log("Zone Write denial allows manual connection choice; lost writes reconcile through Refresh domain without replay");
   zoneRecords.set(zoneA.id, previousRecords);

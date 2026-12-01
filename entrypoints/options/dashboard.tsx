@@ -274,8 +274,8 @@ export function Dashboard({ sessionId, connections, route, navigate, theme }: {
               connection={connection} sessionId={sessionId} recordCache={recordCache}
               search={<DomainSearch domains={domains} disabled={loading} onSelect={selectDomain} />}
               back={() => navigatePage("domains")}
-              zoneMutation={mutations.states[zone.id]}
-              runZoneMutation={(kind, write) => mutations.run(zone.id, connection.email, kind, write)}
+              zoneMutation={mutations.stateFor(zone.id, connection.id)}
+              runZoneMutation={(kind, write) => mutations.run(zone.id, connection, kind, write)}
               clearZoneMutation={() => mutations.clear(zone.id)}
               chooseConnection={() => {
                 mutations.clear(zone.id);

@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { isCloudflareAccessDenied, isCloudflareWriteUnconfirmed, type Zone } from "@/lib/cloudflare";
+import { isCloudflareAccessDenied, isCloudflareTokenRejected, isCloudflareWriteUnconfirmed, type Zone } from "@/lib/cloudflare";
 
 import { Confirm, errorMessage } from "../controls";
 
@@ -11,7 +11,7 @@ const menuItemClass = "toolkit-hover block min-h-9 w-full cursor-pointer rounded
 export type DomainMutation = "pause" | "resume" | "removal";
 export type DomainMutationState =
   | { status: "pending" }
-  | { status: "error" | "denied"; message: string }
+  | { status: "error" | "denied"; connectionId: string; message: string }
   | { status: "unconfirmed"; kind: DomainMutation; message: string };
 
 export function useDomainMutations() {
@@ -21,7 +21,7 @@ export function useDomainMutations() {
     setStates((current) => ({ ...current, [zoneId]: state }));
   }
 
-  async function run(zoneId: string, email: string, kind: DomainMutation, write: () => Promise<void>) {
+  async function run(zoneId: string, connection: { id: string; email: string }, kind: DomainMutation, write: () => Promise<void>) {
     if (states[zoneId]?.status === "pending" || states[zoneId]?.status === "unconfirmed") return;
     update(zoneId, { status: "pending" });
     try {
@@ -31,15 +31,25 @@ export function useDomainMutations() {
       if (isCloudflareWriteUnconfirmed(error)) {
         update(zoneId, { status: "unconfirmed", kind,
           message: `Cloudflare did not confirm the ${kind}. Refresh domain before retrying.` });
-      } else if (isCloudflareAccessDenied(error)) {
-        update(zoneId, { status: "denied", message: `${email} · Cloudflare denied access. This action requires Zone Write permission.` });
+      } else if (isCloudflareAccessDenied(error) && !isCloudflareTokenRejected(error)) {
+        update(zoneId, { status: "denied", connectionId: connection.id, message: `${connection.email} · Cloudflare denied access. This action requires Zone Write permission.` });
       } else {
-        update(zoneId, { status: "error", message: `${email} · ${errorMessage(error)}` });
+        update(zoneId, { status: "error", connectionId: connection.id, message: `${connection.email} · ${errorMessage(error)}` });
       }
     }
   }
 
-  return { states, run, clear: (zoneId: string) => update(zoneId) };
+  return {
+    stateFor(zoneId: string, connectionId: string) {
+      const state = states[zoneId];
+      if (!state) return undefined;
+      return state.status === "pending" || state.status === "unconfirmed" || state.connectionId === connectionId
+        ? state
+        : undefined;
+    },
+    run,
+    clear: (zoneId: string) => update(zoneId),
+  };
 }
 
 export function DomainActions({ zone, disabled, setPaused, onRemove }: {
