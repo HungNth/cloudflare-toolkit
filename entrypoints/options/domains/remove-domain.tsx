@@ -70,7 +70,7 @@ function RemoveDomainForm({ zone, access, dismiss, remove }: RemovalProps) {
           </div>
         </>
       )}
-      <Field label={`Type ${zone.name} to confirm removal`} name="confirmDomain" autoComplete="off"
+      <Field label={`Type "${zone.name}" to confirm removal`} name="confirmDomain" autoComplete="off"
         spellCheck={false} value={name} disabled={busy} onChange={(event) => setName(event.currentTarget.value)} />
       {error && <ErrorMessage message={error} />}
       <div className="flex flex-wrap justify-end gap-2">

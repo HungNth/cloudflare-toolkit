@@ -87,21 +87,27 @@ function useZones(sessionId: string, connections: Connection[], recordCache: Dns
     },
     updateZone(connectionId: string, zone: Zone) {
       if (removedDuringDiscovery.current.has(zone.id)) return;
-      for (const { id } of connections) {
-        if (id === connectionId || typeof zone.paused !== "boolean") continue;
-        const result = results[id];
-        if (result && "zones" in result && result.zones.some((item) => item.id === zone.id)) {
-          updateConnectionResult(id, (current) => current && "zones" in current
-            ? { zones: current.zones.map((item) => item.id === zone.id ? { ...item, paused: zone.paused } : item) }
-            : current);
-        }
-      }
-      updateConnectionResult(connectionId, (current) => {
-        if (!current || !("zones" in current)) return current;
-        const exists = current.zones.some(({ id }) => id === zone.id);
-        return {
-          zones: exists ? current.zones.map((item) => (item.id === zone.id ? zone : item)) : [...current.zones, zone],
-        };
+      zoneRevision.current.set(connectionId, (zoneRevision.current.get(connectionId) ?? 0) + 1);
+      setResults((prior) => {
+        let changed = false;
+        const nextEntries = Object.entries(prior).map(([id, current]) => {
+          if (!current || !("zones" in current)) return [id, current] as const;
+          const exists = current.zones.some((item) => item.id === zone.id);
+          if (id === connectionId) {
+            changed = true;
+            return [id, {
+              zones: exists ? current.zones.map((item) => (item.id === zone.id ? zone : item)) : [...current.zones, zone],
+            }] as const;
+          }
+          if (!exists) return [id, current] as const;
+          zoneRevision.current.set(id, (zoneRevision.current.get(id) ?? 0) + 1);
+          changed = true;
+          return [id, {
+            zones: current.zones.map((item) =>
+              item.id === zone.id ? { ...item, status: zone.status, paused: zone.paused } : item),
+          }] as const;
+        });
+        return changed ? Object.fromEntries(nextEntries) : prior;
       });
     },
     loseZoneAccess(connectionId: string, zoneId: string, failure: { message: string; tokenRevoked: boolean }) {

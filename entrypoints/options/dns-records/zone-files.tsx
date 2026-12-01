@@ -1,10 +1,11 @@
 import { Menu } from "@base-ui/react/menu";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { DnsImportUnconfirmed, exportRecords, type CloudflareAccess, type Zone } from "@/lib/cloudflare";
 
 import { downloadFile, ErrorMessage, Field, formData, Modal, useAction } from "../controls";
+import { ProxySwitch } from "./proxy-status";
 
 const menuItemClass = "toolkit-hover block min-h-9 w-full cursor-pointer rounded-lg px-3 text-left text-sm outline-none data-highlighted:bg-accent data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
@@ -82,6 +83,7 @@ function ImportRecordsBody({ email, dismiss, upload, onUnconfirmed, reloadRequir
   reloadRequired: boolean;
   reload: () => void;
 }) {
+  const [proxied, setProxied] = useState(true);
   const { busy, error, run } = useAction();
   return (
     <form className="grid gap-4" onSubmit={(event) => {
@@ -91,7 +93,7 @@ function ImportRecordsBody({ email, dismiss, upload, onUnconfirmed, reloadRequir
         const file = data.get("file");
         if (!(file instanceof File)) throw new Error("Choose a BIND zone file.");
         try {
-          await upload(file, data.has("proxied"));
+          await upload(file, proxied);
         } catch (error) {
           if (error instanceof DnsImportUnconfirmed) onUnconfirmed();
           throw error;
@@ -103,13 +105,10 @@ function ImportRecordsBody({ email, dismiss, upload, onUnconfirmed, reloadRequir
           aria-describedby="import-file-help" />
         <p id="import-file-help" className="text-sm text-muted-foreground">Maximum file size is 256 KiB.</p>
       </div>
-      <div className="grid gap-1">
-        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input type="checkbox" name="proxied" defaultChecked disabled={busy || reloadRequired}
-            className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            aria-describedby="import-proxy-help" />
-          Proxy imported DNS records
-        </label>
+      <div className="grid gap-1.5">
+        <span id="import-proxy-label" className="text-sm font-medium">Proxy imported DNS records</span>
+        <ProxySwitch checked={proxied} onCheckedChange={setProxied} disabled={busy || reloadRequired}
+          ariaLabelledBy="import-proxy-label" ariaDescribedBy="import-proxy-help" />
         <p id="import-proxy-help" className="text-sm text-muted-foreground">Cloudflare uses <code>cf-proxied</code> tags in the file when present.</p>
       </div>
       {error && <ErrorMessage message={`${email} · ${error}`} />}

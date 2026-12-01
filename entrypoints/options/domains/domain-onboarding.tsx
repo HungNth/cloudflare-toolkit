@@ -6,6 +6,7 @@ import { createZone, ZoneCreationUnconfirmed, type Zone } from "@/lib/cloudflare
 import { accessConnection, type Connection } from "@/lib/vault";
 
 import { ErrorMessage, Field, formData, Modal, SelectField, useAction } from "../controls";
+import { DomainStatusBadges } from "./domain-status";
 
 interface Destination {
   connection: Connection;
@@ -91,11 +92,6 @@ function AddDomainBody({ sessionId, destinations, dismiss, refresh, created }: {
   );
 }
 
-const domainStatusColors = new Map([
-  ["active", "text-success"],
-  ["pending", "text-warning"],
-]);
-
 function useNameserverCopy() {
   const [copied, setCopied] = useState<{ nameserver: string }>();
   const { busy, error, run } = useAction();
@@ -175,7 +171,7 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
   if (!zone.status) {
     return (
       <section aria-label="Domain setup" className="grid justify-items-start gap-2">
-        {zone.paused && <strong className="text-warning">Paused</strong>}
+        {zone.paused && <DomainStatusBadges paused />}
         {refreshError && <ErrorMessage message={refreshError} />}
         <div className="flex items-center gap-2">{refreshButton}{actions}</div>
         {children}
@@ -190,9 +186,9 @@ export function DomainSetup({ zone, refresh, refreshing, refreshDisabled, refres
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Collapsible.Trigger render={<Button variant="ghost" className="grow justify-start" />}>
             <span aria-hidden="true" className="size-2 -rotate-45 border-r-2 border-b-2 transition-transform duration-180 ease-out group-aria-expanded/button:rotate-45 motion-reduce:transition-none" />
-            <span role="status">
-              Domain status <strong className={domainStatusColors.get(zone.status)}>{zone.status.charAt(0).toUpperCase() + zone.status.slice(1)}</strong>
-              {zone.paused && <strong className="ml-2 rounded bg-muted px-2 py-1 text-xs text-warning">Paused</strong>}
+            <span role="status" className="inline-flex flex-wrap items-center gap-1.5">
+              <span>Domain status</span>{" "}
+              <DomainStatusBadges status={zone.status} paused={zone.paused} />
             </span>
           </Collapsible.Trigger>
           {refreshButton}

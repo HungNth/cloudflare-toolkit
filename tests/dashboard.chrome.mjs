@@ -1321,9 +1321,12 @@ async function exerciseBulkDelete(tab) {
   await see(tab, zoneA.name, alertdialog);
   await see(tab, zoneA.account.name, alertdialog);
   await see(tab, "3 DNS records", alertdialog);
+  await see(tab, 'Type "DELETE" to confirm', alertdialog);
   assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
 
   await fill(tab, "confirmation", "delete");
+  assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
+  await fill(tab, "confirmation", '"DELETE"');
   assert.equal(await evaluate(tab.id, `${buttons("Delete 3 records", alertdialog)}.length`), 0);
   const writesBeforeCancel = writes().length;
   await click(tab, "Cancel", alertdialog);
@@ -1487,8 +1490,20 @@ async function exerciseRecordSearch(tab) {
 async function domainRows(tab) {
   return evaluate(tab.id, `[...document.querySelectorAll("table tbody tr")].map(row => ({
     name: row.cells[0].textContent.trim(),
-    account: row.cells[1].textContent.trim(),
-    emails: [...row.cells[2].querySelectorAll("div")].map(node => node.textContent.trim()),
+    account: row.cells[2].textContent.trim(),
+    emails: [...row.cells[3].querySelectorAll("div")].map(node => node.textContent.trim()),
+  }))`);
+}
+
+async function domainTableHeaders(tab) {
+  return evaluate(tab.id, `[...document.querySelectorAll("table thead th")].map(cell => cell.textContent.trim())`);
+}
+
+async function domainStatusRows(tab) {
+  return evaluate(tab.id, `[...document.querySelectorAll("table tbody tr")].map(row => ({
+    name: row.cells[0].textContent.trim(),
+    status: row.cells[1].textContent.trim(),
+    account: row.cells[2].textContent.trim(),
   }))`);
 }
 
@@ -1783,8 +1798,26 @@ async function exerciseZoneFileImport(tab, pending) {
   }
 
   await openImport();
-  const proxy = `${dialog} input[type="checkbox"]`;
-  assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxy)})?.checked`), true);
+  assert.equal(await evaluate(tab.id, `document.querySelectorAll('${dialog} input[type="checkbox"]:not([aria-hidden="true"])').length`), 0);
+  const proxySwitch = `${dialog} button[role="switch"]`;
+  const switchMeta = await evaluate(tab.id, `(() => {
+    const sw = document.querySelector(${JSON.stringify(proxySwitch)});
+    if (!sw) return null;
+    const labelledBy = sw.getAttribute("aria-labelledby");
+    const describedBy = sw.getAttribute("aria-describedby");
+    return {
+      checked: sw.getAttribute("aria-checked"),
+      text: sw.textContent.trim(),
+      labelText: labelledBy ? document.getElementById(labelledBy)?.textContent.trim() : null,
+      helpText: describedBy ? document.getElementById(describedBy)?.textContent.trim() : null,
+    };
+  })()`);
+  assert.deepEqual(switchMeta, {
+    checked: "true",
+    text: "Proxied",
+    labelText: "Proxy imported DNS records",
+    helpText: "Cloudflare uses cf-proxied tags in the file when present.",
+  });
   const before = imports().length;
   const fixture = pending ? maxImportZoneFile : importZoneFile;
   if (pending) {
@@ -1792,7 +1825,18 @@ async function exerciseZoneFileImport(tab, pending) {
     await see(tab, "256 KiB", `${dialog} [role="alert"]`);
     assert.equal(imports().length, before);
   } else {
-    await clickElement(tab, proxy);
+    await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)}).focus()`);
+    await pressKey(tab.id, " ", 32);
+    await eventually("import switch toggled off by Space", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "false" &&
+       document.querySelector(${JSON.stringify(proxySwitch)})?.textContent.trim() === "DNS only"`));
+    await clickElement(tab, proxySwitch);
+    await eventually("import switch toggled on by click", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "true" &&
+       document.querySelector(${JSON.stringify(proxySwitch)})?.textContent.trim() === "Proxied"`));
+    await clickElement(tab, proxySwitch);
+    await eventually("import switch toggled back to DNS only", () => evaluate(tab.id,
+      `document.querySelector(${JSON.stringify(proxySwitch)})?.getAttribute("aria-checked") === "false"`));
   }
   const reads = requests.length;
   await submit(fixture);
@@ -1822,6 +1866,7 @@ async function exerciseZoneFileImport(tab, pending) {
     importFailure = { networkError: true };
     await submit(importZoneFile);
     await see(tab, "Reload DNS records before retrying", `${dialog} [role="alert"]`);
+    assert.equal(await evaluate(tab.id, `document.querySelector(${JSON.stringify(proxySwitch)})?.disabled`), true);
     await click(tab, "Reload DNS records", dialog);
     await see(tab, "imported.example.co.uk", "table");
     assert.equal(imports().length, before + 3);
@@ -3259,6 +3304,49 @@ async function exerciseAccessibleMotion(output, url) {
           assert(dlgOut.some(({ value }) => value !== null && value > 0 && value < 1), `Dialog should fade out: ${JSON.stringify(dlgOut)}`);
         }
 
+        // Import DNS records ProxySwitch slide, cloud color, and focus indicator (#107)
+        await click(tab, "Import and Export");
+        await see(tab, "Import DNS records", '[role="menu"]');
+        await click(tab, "Import DNS records", '[role="menu"]');
+        await see(tab, "Import DNS records", '[role="dialog"]');
+        const importSwitch = '[role="dialog"] button[role="switch"]';
+        await eventually("import switch rendered", () => evaluate(tab.id,
+          `document.querySelector(${JSON.stringify(importSwitch)})?.getAttribute("aria-checked") === "true"`));
+        await evaluate(tab.id, `document.querySelector(${JSON.stringify(importSwitch)}).focus()`);
+        await pressKey(tab.id, "Tab", 9);
+        await pressKey(tab.id, "Tab", 9, 8);
+        await expectFocusImmediate(tab);
+        const importSamples = await sampleMotion(
+          tab,
+          `(() => {
+            const s = document.querySelector(${JSON.stringify(importSwitch)});
+            const t = s.querySelector('span > span');
+            const c = s.querySelector('svg');
+            return { x: Math.round(t.getBoundingClientRect().x * 10) / 10, fill: getComputedStyle(c.querySelector('path')).fill };
+          })()`,
+          async () => {
+            await pressKey(tab.id, " ", 32);
+            const imm = await evaluate(tab.id, `(() => {
+              const s = document.querySelector(${JSON.stringify(importSwitch)});
+              return { checked: s.getAttribute('aria-checked'), text: s.textContent.trim() };
+            })()`);
+            assert.equal(imm.checked, "false");
+            assert.equal(imm.text, "DNS only");
+          },
+          reducedMotion ? 80 : 220,
+        );
+        assert.equal(importSamples.at(-1).value.fill, expectedOffCloud);
+        assert(importSamples.at(-1).value.x < importSamples[0].value.x - 12, `Thumb must slide left: ${JSON.stringify(importSamples)}`);
+        if (!reducedMotion) {
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.x }))).length >= 3);
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.fill }))).length >= 3);
+        } else {
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.x }))).length <= 2);
+          assert(distinctSerialized(importSamples.map((s) => ({ ...s, value: s.value.fill }))).length <= 2);
+        }
+        await pressKey(tab.id, "Escape", 27);
+        await eventually("import dialog closed", () => evaluate(tab.id, '!document.querySelector("[role=dialog]")'));
+
         // Back to Domains for next cycle
         await click(tab, "Back to domains");
         await see(tab, "Domains", "h1");
@@ -3361,6 +3449,7 @@ async function exerciseDomainPause(output, url) {
   await click(tab, "Create vault");
   await connect(tab, firstEmail, firstToken);
   await connect(tab, secondEmail, secondToken, { account: true });
+  assert.deepEqual(await domainTableHeaders(tab), ["Domain", "Status", "Cloudflare account", "Management email"]);
   await openZoneWithConnection(tab, zoneA.name, secondEmail);
   const setup = '[aria-label="Domain setup"]';
   const dialog = '[role="alertdialog"]';
@@ -3383,6 +3472,7 @@ async function exerciseDomainPause(output, url) {
   await eventually("pause confirmation closed", () => evaluate(tab.id, '!document.querySelector("[role=alertdialog]")'));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET"), []);
   await click(tab, "Domain actions");
+  await see(tab, "Pause Cloudflare", '[role="menu"]:not([data-starting-style])');
   await click(tab, "Pause Cloudflare", '[role="menu"]');
   await click(tab, "Pause Cloudflare", dialog);
   await see(tab, "Paused", setup);
@@ -3390,9 +3480,13 @@ async function exerciseDomainPause(output, url) {
   await see(tab, "DNS only", "table");
   await see(tab, "Proxied", "table");
   await click(tab, "Back to domains");
+  await see(tab, "Domains", "h1");
+  assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active Paused");
   await openZoneWithConnection(tab, zoneA.name, firstEmail);
   await see(tab, "Paused", setup);
+  await see(tab, "Proxied", "table");
   await click(tab, "Domain actions");
+  await see(tab, "Resume Cloudflare", '[role="menu"]:not([data-starting-style])');
   await click(tab, "Resume Cloudflare", '[role="menu"]');
   await eventually("resumed zone", () => evaluate(tab.id, `!document.querySelector('${setup}').textContent.includes("Paused")`));
   assert.deepEqual(requests.slice(start).filter(({ method }) => method !== "GET").map(({ method, pathname, token, body }) =>
@@ -3460,8 +3554,121 @@ async function exerciseDomainPause(output, url) {
     [secondToken, firstToken, firstToken, firstToken, secondToken, secondToken, firstToken]);
   assert.equal(writes().length, writesBeforeRefresh + 2);
   console.log("Zone Write denial allows manual connection choice; lost writes reconcile through Refresh domain without replay");
-  zoneRecords.set(zoneA.id, previousRecords);
-  await send("Target.closeTarget", { targetId: tab.targetId });
+
+  try {
+    await click(tab, "Back to domains");
+    await see(tab, "Domains", "h1");
+    assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active");
+
+    // Multi-connection Refresh domain propagates status (and omitted status) even when sibling discovery lands mid-refresh
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await see(tab, "Proxied", "table");
+    zoneA.status = "pending";
+    const siblingDiscovery = Promise.withResolvers();
+    const pendingRefresh = Promise.withResolvers();
+    zoneDiscovery.set(firstToken, () => siblingDiscovery.promise);
+    await send("Page.reload", {}, tab.id);
+    await see(tab, "Pending", setup);
+    await see(tab, "Proxied", "table");
+    zoneDetailResponse = () => pendingRefresh.promise;
+    await click(tab, "Refresh domain", setup);
+    siblingDiscovery.resolve({ result: [{ ...zoneA, status: "pending" }, zoneB, zoneEmpty, zoneDenied], total: 1 });
+    await delay(100);
+    zoneDetailResponse = undefined;
+    zoneA.status = "active";
+    pendingRefresh.resolve({ result: { ...zoneA } });
+    await see(tab, "Active", setup);
+    await see(tab, "Proxied", "table");
+    await click(tab, "Back to domains");
+    await see(tab, "Domains", "h1");
+    assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "Active");
+
+    zoneDiscovery.delete(firstToken);
+    zoneA.status = undefined;
+    zoneDetailResponse = () => ({ result: { id: zoneA.id, name: zoneA.name, account: zoneA.account } });
+    await openZoneWithConnection(tab, zoneA.name, secondEmail);
+    await click(tab, "Refresh domain", setup);
+    await eventually("omitted status hides Domain status card", () => evaluate(tab.id,
+      `!document.querySelector('${setup}')?.textContent.includes("Domain status")`));
+    await click(tab, "Back to domains");
+    await see(tab, "Domains", "h1");
+    assert.equal((await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status, "—");
+
+    zoneDetailResponse = undefined;
+    zoneA.status = "active";
+    await click(tab, "Refresh domains");
+    await eventually("restored Active status on Domains", async () =>
+      (await domainStatusRows(tab)).find((row) => row.name === zoneA.name && row.account === "Acme")?.status === "Active");
+
+    // 5+ rows verify all status combinations, Light/Dark contrast on odd and striped rows, and narrow-viewport wrapping
+    zoneB.paused = true;
+    zonePrefix.paused = true;
+    await connect(tab, catalogEmailZ, catalogTokenZ);
+    await see(tab, zoneAardvark.name, "table");
+    const statusRows = await domainStatusRows(tab);
+    assert.equal(statusRows.find((row) => row.name === zoneAardvark.name)?.status, "—");
+    assert.equal(statusRows.find((row) => row.name === zoneDenied.name)?.status, "Pending");
+    assert.equal(statusRows.find((row) => row.name === zoneEmpty.name)?.status, "Initializing");
+    assert.equal(statusRows.find((row) => row.name === zoneA.name && row.account.startsWith("Acme"))?.status, "Active");
+    assert.equal(statusRows.find((row) => row.name === zoneB.name && row.account === "Bureau")?.status, "Pending Paused");
+    assert.equal(statusRows.find((row) => row.name === zonePrefix.name)?.status, "Paused");
+
+    for (const appearance of ["light", "dark"]) {
+      await emulateAppearance(tab, appearance);
+      await expectAppearance(tab, appearance);
+      const samples = await evaluate(tab.id, `(() => {
+        const table = document.querySelector("table");
+        const tableBg = getComputedStyle(table.closest("div")).backgroundColor;
+        return [...table.tBodies[0].rows].map((row, index) => {
+          const rowBg = getComputedStyle(row).backgroundColor;
+          const surfaceBg = rowBg === "rgba(0, 0, 0, 0)" ? tableBg : rowBg;
+          const cell = row.cells[1];
+          const items = [...cell.querySelectorAll("strong, span")].filter(el => el.children.length === 0);
+          return {
+            index,
+            name: row.cells[0].textContent.trim(),
+            rowBg,
+            items: items.map(el => {
+              const s = getComputedStyle(el);
+              const bg = s.backgroundColor !== "rgba(0, 0, 0, 0)" ? s.backgroundColor : surfaceBg;
+              return { text: el.textContent.trim(), color: s.color, bg };
+            }),
+          };
+        });
+      })()`);
+      assert(samples.some((row) => row.index % 2 === 1 && row.rowBg !== "rgba(0, 0, 0, 0)"));
+      for (const row of samples) {
+        assert(row.items.length > 0, `Expected status element on ${row.name}`);
+        for (const item of row.items) {
+          assert(contrast(item.color, item.bg) >= 4.5, `${appearance} ${row.name} "${item.text}" low contrast: ${item.color} on ${item.bg}`);
+        }
+      }
+    }
+
+    await emulateAppearance(tab, "light");
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: false }, tab.id);
+    const narrow = await eventually("390px domains layout", () => evaluate(tab.id, `(() => {
+      const cells = [...document.querySelectorAll("table tbody tr td:nth-child(2)")];
+      const nowrapBroken = cells.some(cell => [...cell.querySelectorAll("strong")].some(el => el.getClientRects().length > 1));
+      return {
+        pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        nowrapBroken,
+      };
+    })()`));
+    assert.equal(narrow.pageOverflow, false);
+    assert.equal(narrow.nowrapBroken, false);
+    console.log("Domains Status column displays Active, Pending, Paused, other statuses, and syncs across connections");
+  } finally {
+    zoneDiscovery.delete(firstToken);
+    zoneDetailResponse = undefined;
+    zoneA.status = "active";
+    delete zoneA.paused;
+    delete zoneB.paused;
+    delete zonePrefix.paused;
+    zoneRecords.set(zoneA.id, previousRecords);
+    await send("Emulation.clearDeviceMetricsOverride", {}, tab.id).catch(() => {});
+    await send("Target.closeTarget", { targetId: tab.targetId }).catch(() => {});
+  }
 }
 
 async function exerciseDomainRemoval(output, url) {
@@ -3483,6 +3690,7 @@ async function exerciseDomainRemoval(output, url) {
     await see(tab, zone.name, dialog);
     await see(tab, zone.account.name, dialog);
     await see(tab, "nameservers", dialog);
+    await see(tab, `Type "${zone.name}" to confirm removal`, dialog);
   }
   const disabled = () => evaluate(tab.id, `${buttons(remove, dialog)}.length === 0`);
   async function confirm(zone) {
@@ -3504,6 +3712,8 @@ async function exerciseDomainRemoval(output, url) {
     await openRemoval(zoneA);
     await see(tab, "Export DNS records", dialog);
     await fill(tab, "confirmDomain", zoneB.name + ".wrong");
+    assert(await disabled());
+    await fill(tab, "confirmDomain", `"${zoneA.name}"`);
     assert(await disabled());
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13 }, tab.id);
     await click(tab, "Cancel", dialog);

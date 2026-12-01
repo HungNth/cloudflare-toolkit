@@ -5,6 +5,7 @@ import { type Connection } from "@/lib/vault";
 import { ErrorMessage, Modal, SelectField } from "../controls";
 import { type Domain, type DomainFilters, type ZoneResult } from "./domain-catalog";
 import { DomainSearch } from "./domain-search";
+import { DomainStatusBadges } from "./domain-status";
 
 export function ChooseConnection({ open, domain, loading, select, dismiss, onOpenChangeComplete }: {
   open: boolean;
@@ -91,6 +92,7 @@ export function DomainList({
           <thead className="border-b border-border bg-muted text-[13px] font-semibold">
             <tr>
               <th scope="col" className="px-4 py-3">Domain</th>
+              <th scope="col" className="px-4 py-3">Status</th>
               <th scope="col" className="px-4 py-3">Cloudflare account</th>
               <th scope="col" className="px-4 py-3">Management email</th>
             </tr>
@@ -101,6 +103,9 @@ export function DomainList({
                 <th scope="row" className="px-2 py-1 font-normal">
                   <Button type="button" variant="link" disabled={loading} onClick={() => select(domain)}>{domain.zone.name}</Button>
                 </th>
+                <td className="px-4 py-3">
+                  <DomainStatusBadges status={domain.zone.status} paused={domain.zone.paused} emptyLabel="—" />
+                </td>
                 <td className="px-4 py-3">{domain.accountLabel}</td>
                 <td className="px-4 py-3 wrap-anywhere">
                   {domain.connections.map(({ id, email }) => <div key={id}>{email}</div>)}
