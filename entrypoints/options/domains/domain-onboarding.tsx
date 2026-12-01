@@ -5,7 +5,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { createZone, ZoneCreationUnconfirmed, type Zone } from "@/lib/cloudflare";
 import { accessConnection, type Connection } from "@/lib/vault";
 
-import { ErrorMessage, Field, formData, Modal, SelectField, useAction } from "./controls";
+import { ErrorMessage, Field, formData, Modal, SelectField, useAction } from "../controls";
 
 interface Destination {
   connection: Connection;

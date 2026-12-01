@@ -1,7 +1,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { useState } from "react";
 
-import { controlClass } from "./controls";
+import { controlClass } from "../controls";
 import { type Domain, searchDomains } from "./domain-catalog";
 
 export function DomainSearch({ domains, disabled, onSelect }: {

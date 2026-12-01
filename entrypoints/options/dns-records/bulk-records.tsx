@@ -4,7 +4,7 @@ import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DnsBatchUnconfirmed, supportsProxy, type DnsBatchPatch, type DnsRecord, type Zone } from "@/lib/cloudflare";
 
-import { AlertModal, ErrorMessage, Field, Modal, useAction } from "./controls";
+import { AlertModal, ErrorMessage, Field, Modal, useAction } from "../controls";
 import { ProxyStatus, ProxySwitch } from "./proxy-status";
 
 export function proxyEligible(record: DnsRecord) {

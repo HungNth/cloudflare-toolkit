@@ -4,7 +4,16 @@ Cloudflare Toolkit là extension Chrome để xem domain và quản lý bản gh
 
 ## Cài vào Chrome
 
-Cần Chrome 140 trở lên, Node.js 22.12.0 trở lên và pnpm 12.23.0. [Cách cài pnpm](https://pnpm.io/installation)
+Cần Chrome 140 trở lên.
+
+1. [Tải extension cho Chrome](https://github.com/HungNth/cloudflare-toolkit/releases/latest/download/cloudflare-toolkit-chrome.zip) rồi giải nén.
+2. Mở `chrome://extensions` và bật **Developer mode**.
+3. Bấm **Load unpacked** rồi chọn thư mục vừa giải nén có chứa `manifest.json`.
+4. Bấm biểu tượng **Cloudflare Toolkit** trên thanh công cụ hoặc trong menu Extensions để mở dashboard.
+
+### Build từ mã nguồn
+
+Cần Node.js 22.12.0 trở lên và pnpm 12.23.0. [Cách cài pnpm](https://pnpm.io/installation)
 
 ```sh
 git clone https://github.com/HungNth/cloudflare-toolkit.git
@@ -15,9 +24,13 @@ pnpm build
 
 1. Nhập `chrome://extensions` vào thanh địa chỉ Chrome rồi bật **Developer mode**.
 2. Bấm **Load unpacked** và chọn thư mục `.output/chrome-mv3` trong repo. [Hướng dẫn nạp extension của Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
-3. Mở **Cloudflare Toolkit** từ menu Extensions, rồi bấm **Open Cloudflare Toolkit**.
+3. Bấm biểu tượng **Cloudflare Toolkit** để mở dashboard.
 
 Sau khi build lại, bấm **Reload** trên thẻ Cloudflare Toolkit ở `chrome://extensions` để nạp bản mới.
+
+### Phát hành bản ZIP
+
+Cập nhật `version` trong `package.json`, rồi push tag khớp phiên bản đó, ví dụ `v0.2.0`. GitHub Actions chạy `pnpm zip` trên commit được gắn tag và đính kèm `cloudflare-toolkit-chrome.zip` vào Release.
 
 ## Tạo API Token trên Cloudflare
 
