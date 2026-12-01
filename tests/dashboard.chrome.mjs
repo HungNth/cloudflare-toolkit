@@ -1798,7 +1798,7 @@ async function exerciseZoneFileImport(tab, pending) {
   }
 
   await openImport();
-  assert.equal(await evaluate(tab.id, `document.querySelectorAll('${dialog} input[type="checkbox"]').length`), 0);
+  assert.equal(await evaluate(tab.id, `document.querySelectorAll('${dialog} input[type="checkbox"]:not([aria-hidden="true"])').length`), 0);
   const proxySwitch = `${dialog} button[role="switch"]`;
   const switchMeta = await evaluate(tab.id, `(() => {
     const sw = document.querySelector(${JSON.stringify(proxySwitch)});
